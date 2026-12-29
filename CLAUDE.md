@@ -28,7 +28,7 @@ Vanilla JS statique en modules ES, sans build ni dépendance npm. three.js 0.170
 
 ## Exceptions aux conventions
 
-- La palette de contenu (20 couleurs des murs, objets et lumières) et le « papier » du plan (`--stage-bg`, `--plan-*`, `--measure` dans `css/roomplanner.css`) sont propres aux plans, hors tokens. En-têtes, menus, panneau, dialogues et toasts gardent les tokens.
+- La palette de contenu (21 couleurs des murs, objets et lumières) et le « papier » du plan (`--stage-bg`, `--plan-*`, `--measure` dans `css/roomplanner.css`) sont propres aux plans, hors tokens. En-têtes, menus, panneau, dialogues et toasts gardent les tokens.
 - Thème sombre unique pour l'interface (app secondaire) : pas de bascule clair / sombre.
 - Données en local seulement (app secondaire) : l'export JSON des Réglages permet de tout récupérer.
 

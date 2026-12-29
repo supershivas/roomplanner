@@ -266,6 +266,7 @@ export function initPanel({ onSnapshot }) {
     store.changed();
   };
   $('pScreens').addEventListener('change', () => editItem((it) => { it.screens = Number($('pScreens').value); }));
+  $('pDeskFrame').addEventListener('change', () => editItem((it) => { it.frame = $('pDeskFrame').value; }));
   $('pKeyboard').addEventListener('change', () => editItem((it) => { it.keyboard = $('pKeyboard').checked; }));
   $('pSteam').addEventListener('change', () => editItem((it) => { it.steam = $('pSteam').checked; }));
 
@@ -384,6 +385,7 @@ export function initPanel({ onSnapshot }) {
     $('columnShapeField').hidden = !(it && it.type === 'column');
     $('doorOptions').hidden = !(it && it.type === 'door');
     $('workOptions').hidden = !(it && hasWorkstation(it));
+    $('deskFrameField').hidden = it?.type !== 'desk';
     $('steamOption').hidden = it?.type !== 'ironing';
     $('shelfOptions').hidden = !(it && it.type === 'shelf');
     $('p-type-label').textContent = it ? OBJECT_TYPES[it.type].label : col ? 'Colonne (contour)' : '';
@@ -404,6 +406,7 @@ export function initPanel({ onSnapshot }) {
       setValue('pRot', Math.round((it.rot || 0) * 10) / 10);
       setValue('pColumnShape', it.shape || 'round');
       setValue('pScreens', screenCount(it));
+      setValue('pDeskFrame', it.frame === 'white' ? 'white' : 'dark');
       $('pKeyboard').checked = it.keyboard === true;
       $('pSteam').checked = it.steam === true;
       if (it.type === 'shelf') {

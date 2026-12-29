@@ -12,7 +12,7 @@ export const PROJECTS_VERSION = 1;
 // Palette de contenu (couleurs des murs, objets et lumières) : propre aux plans, hors tokens.
 export const PALETTE = [
   { name: 'Gris brume', hex: '#d5ddd5' }, { name: 'Vert sauge', hex: '#d7e1d8' },
-  { name: 'Bois miel', hex: '#c9a77b' }, { name: 'Sable', hex: '#bda78d' },
+  { name: 'Bois miel', hex: '#c9a77b' }, { name: 'Frêne', hex: '#dcc7a3' }, { name: 'Sable', hex: '#bda78d' },
   { name: 'Chêne', hex: '#bba68b' }, { name: 'Bleu pâle', hex: '#dce8f5' },
   { name: 'Bleu vitrage', hex: '#b7d8e9' }, { name: 'Gris clair', hex: '#d9d9d9' },
   { name: 'Pierre', hex: '#b9b0a0' }, { name: 'Jaune doux', hex: '#f4d9a5' },
@@ -29,8 +29,8 @@ export const OBJECT_TYPES = {
   furniture: { label: 'Meuble / bloc', name: 'Meuble', w: 90, d: 60, h: 75, elev: 0, color: '#d7e1d8' },
   table: { label: 'Table (4 pieds)', name: 'Table', w: 120, d: 80, h: 75, elev: 0, color: '#c9a77b' },
   chair: { label: 'Chaise (4 pieds)', name: 'Chaise', w: 45, d: 45, h: 85, elev: 0, color: '#bda78d' },
-  // IKEA GLADHÖJDEN : 100 × 60 cm, hauteur réglable de 72 à 115 cm (vérin à gaz).
-  desk: { label: 'Bureau réglable', name: 'Bureau GLADHÖJDEN', w: 100, d: 60, h: 72, elev: 0, color: '#f2eee5' },
+  // IKEA TROTTEN assis-debout électrique, décor frêne/blanc : 160 × 80 cm, hauteur réglable de 71 à 118 cm.
+  desk: { label: 'Bureau réglable', name: 'Bureau TROTTEN', w: 160, d: 80, h: 71, elev: 0, color: '#dcc7a3', extra: { frame: 'white' } },
   shelf: { label: 'Étagère', name: 'Étagère', w: 80, d: 35, h: 180, elev: 0, color: '#bba68b' },
   door: { label: 'Porte', name: 'Porte', w: 80, d: 8, h: 205, elev: 0, color: '#dce8f5' },
   window: { label: 'Fenêtre', name: 'Fenêtre', w: 100, d: 8, h: 100, elev: 90, color: '#b7d8e9' },
@@ -480,6 +480,7 @@ export function validateProject(data) {
       color: String(raw.color || def.color),
       comment: String(raw.comment || ''),
       ...(hasWorkstation({ type }) ? { screens: screenCount({ ...raw, type }), keyboard: raw.keyboard === true } : {}),
+      ...(type === 'desk' ? { frame: raw.frame === 'white' ? 'white' : 'dark' } : {}),
       ...(type === 'ironing' ? { steam: raw.steam === true } : {}),
       ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, sides: shelfSides(raw), noSides: undefined } : {}),
     };

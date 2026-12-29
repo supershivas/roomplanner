@@ -176,6 +176,10 @@ export function createView3d(container, { onUnavailable } = {}) {
       case 'ironing': return std(realistic, color, { roughness: 0.9 });
       case 'table': case 'chair': case 'shelf': case 'dresser':
         return std(realistic, color, { roughness: 0.55, map: realistic ? grainTexture() : null, clearcoat: realistic ? 0.2 : 0 });
+      case 'desk': { // décor bois : veinage, sauf sur un plateau blanc ou uni
+        const wood = realistic && ['#dcc7a3', '#c9a77b', '#bba68b', '#bda78d'].includes(color);
+        return std(realistic, color, { roughness: 0.55, map: wood ? grainTexture() : null });
+      }
       case 'column': return std(realistic, color, { roughness: 0.92 });
       default: return std(realistic, color, { roughness: 0.62 });
     }
@@ -546,10 +550,10 @@ export function createView3d(container, { onUnavailable } = {}) {
         break;
       }
       case 'desk': {
-        // Piètement en T : deux colonnes télescopiques, deux patins et une traverse.
-        const dark = std(realistic, 0x30343b, { roughness: 0.45, metalness: realistic ? 0.4 : 0 });
+        // Piètement en T : deux colonnes télescopiques, deux patins, une traverse et la commande.
+        const dark = std(realistic, it.frame === 'white' ? 0xf0f0ed : 0x30343b, { roughness: 0.45, metalness: realistic && it.frame !== 'white' ? 0.4 : 0 });
         const topT = 2.2;
-        const x = it.w / 2 - Math.min(14, it.w * 0.14);
+        const x = it.w / 2 - Math.min(10, it.w * 0.1);
         const under = h - topT;
         const lower = Math.min(under * 0.75, 58);
         add(box(it.w, topT, it.d, 0, h - topT / 2, 0, mat, realistic ? 0.6 : 0));
@@ -560,6 +564,9 @@ export function createView3d(container, { onUnavailable } = {}) {
           add(box(5, 2.5, it.d * 0.8, side * x, under - 1.25, 0, dark));
         }
         add(box(2 * x - 5, 5, 3, 0, under - 5, 0, dark, 0.4));
+        // Commande électrique sous le bord avant, à droite, et boîtier du moteur
+        add(box(9, 1.8, 5, x - 14, under - 0.9, it.d / 2 - 2, std(realistic, 0x25282d, { roughness: 0.6 }), 0.5));
+        add(box(26, 4, 9, 0, under - 2, -it.d * 0.2, dark, 0.6));
         break;
       }
       case 'chair': {

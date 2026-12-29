@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.10.0 — 2026-12-29
+- Le bureau du catalogue est le TROTTEN électrique d'IKEA, décor frêne/blanc : 160 × 80 cm, hauteur réglable de 71 à 118 cm
+- Piètement du bureau au choix (blanc ou anthracite), dans « Plus d'options »
+
 ## 1.9.0 — 2026-12-29
 - Nouveau bureau IKEA GLADHÖJDEN (100 × 60 cm, hauteur réglable de 72 à 115 cm)
 - Tables et bureaux : de 1 à 3 écrans, clavier et souris en option
