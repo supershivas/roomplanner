@@ -177,7 +177,7 @@ export function createView3d(container, { onUnavailable } = {}) {
       case 'ironing': return std(realistic, color, { roughness: 0.9 });
       case 'table': case 'chair': case 'shelf': case 'dresser':
         return std(realistic, color, { roughness: 0.55, map: realistic ? grainTexture() : null, clearcoat: realistic ? 0.2 : 0 });
-      case 'desk': { // décor bois : veinage, sauf sur un plateau blanc ou uni
+      case 'desk': case 'mittzon': { // décor bois : veinage, sauf sur un plateau blanc ou uni
         const wood = realistic && ['#dcc7a3', '#c9a77b', '#bba68b', '#bda78d'].includes(color);
         return std(realistic, color, { roughness: 0.55, map: wood ? grainTexture() : null });
       }
@@ -549,6 +549,29 @@ export function createView3d(container, { onUnavailable } = {}) {
         const inZ = Math.max(0, it.d / 2 - leg / 2 - Math.max(4, it.d * 0.1));
         add(box(it.w, topT, it.d, 0, h - topT / 2, 0, mat, r));
         [[-inX, -inZ], [inX, -inZ], [-inX, inZ], [inX, inZ]].forEach(([x, z]) => add(box(leg, h - topT, leg, x, (h - topT) / 2, z, legs, 0.5)));
+        break;
+      }
+      case 'mittzon': {
+        // Deux colonnes télescopiques plates sur patins, goulotte à câbles au fond, commande à droite
+        const metal = std(realistic, it.frame === 'white' ? 0xf0f0ed : 0x26282b, { roughness: 0.45, metalness: realistic && it.frame !== 'white' ? 0.4 : 0 });
+        const topT = 1.8;
+        const under = h - topT;
+        const x = it.w / 2 - Math.min(18, it.w * 0.14);
+        const stage = (under - 2.5) / 3; // trois segments, le plus large en bas
+        add(box(it.w, topT, it.d, 0, h - topT / 2, 0, mat, realistic ? 0.5 : 0));
+        for (const side of [-1, 1]) {
+          add(box(8, 2.5, it.d * 0.88, side * x, 1.25, 0, metal, 0.8));
+          [[7, 10], [6, 8.6], [5, 7.2]].forEach(([w, d], i) => add(box(w, stage, d, side * x, 2.5 + stage * (i + 0.5), 0, metal, 0.6)));
+          add(box(6, 2.5, it.d * 0.76, side * x, under - 1.25, 0, metal, 0.4));
+        }
+        const inner = 2 * x - 6;
+        for (const z of [-7, 7]) add(box(inner, 2.5, 2.5, 0, under - 1.25, z, metal, 0.3));
+        const back = -it.d / 2 + 12;
+        const tray = inner * 0.8;
+        add(box(tray, 0.6, 11, 0, under - 9, back, metal));
+        for (const z of [-5.5, 5.5]) add(box(tray, 5, 0.6, 0, under - 6.8, back + z, metal));
+        for (const side of [-1, 1]) add(box(1.2, 9, 1.2, side * tray * 0.4, under - 4.5, back - 5.5, metal));
+        add(box(11, 1.8, 5, x - 16, under - 0.9, it.d / 2 - 2, std(realistic, 0x25282d, { roughness: 0.6 }), 0.5));
         break;
       }
       case 'desk': {

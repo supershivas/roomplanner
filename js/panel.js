@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, LIGHT_TYPES, FLOORS, floorOf, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
-  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, shelfSides, SHELF_MAX, SHELF_SIDES, hasWorkstation, screenCount,
+  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, shelfSides, SHELF_MAX, SHELF_SIDES, hasWorkstation, isDesk, screenCount,
 } from './model.js';
 import {
   addObjectAtCenter, duplicateSelected, deleteSelected, makeRectangle, addVertex, removeVertex, addLight,
@@ -12,7 +12,7 @@ import { openPopover, closePopovers, closeOrphanPopover } from './popover.js';
 import { toast } from './dialogs.js';
 
 const TYPE_ICONS = {
-  furniture: 'box', table: 'table', desk: 'desk', chair: 'armchair', shelf: 'books', door: 'door', window: 'window', appliance: 'wash-machine',
+  furniture: 'box', table: 'table', desk: 'desk', mittzon: 'desk', chair: 'armchair', shelf: 'books', door: 'door', window: 'window', appliance: 'wash-machine',
   column: 'circle-square', note: 'message-circle', patio: 'door-enter', ironing: 'ironing', dresser: 'stack-2', radiator: 'flame', desklamp: 'lamp',
 };
 const LIGHT_ICONS = { spot: 'bulb', lamp: 'lamp', ambient: 'sun' };
@@ -424,7 +424,7 @@ export function initPanel({ onSnapshot }) {
     $('columnShapeField').hidden = !(it && it.type === 'column');
     $('doorOptions').hidden = !(it && it.type === 'door');
     $('workOptions').hidden = !(it && hasWorkstation(it));
-    $('deskFrameField').hidden = it?.type !== 'desk';
+    $('deskFrameField').hidden = !(it && isDesk(it));
     $('steamOption').hidden = it?.type !== 'ironing';
     $('shelfOptions').hidden = !(it && it.type === 'shelf');
     $('p-type-label').textContent = it ? OBJECT_TYPES[it.type].label : col ? 'Colonne (contour)' : '';

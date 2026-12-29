@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.13.0 — 2026-12-29
+- Nouveau bureau IKEA MITTZON électrique, plaqué chêne et blanc : 140 × 80 cm, hauteur réglable de 62 à 126 cm
+- Carrelage : nouvelle teinte jaune, avec des joints gris foncé
+
 ## 1.12.1 — 2026-12-29
 - Corrige les ombres des spots, qui se décollaient du pied des piliers et des meubles
 

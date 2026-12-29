@@ -89,12 +89,12 @@ function herringbone(ctx, size, rgb) {
   }
 }
 
-function tiles(ctx, size, rgb, cm, alternate) {
+function tiles(ctx, size, rgb, { size: cm, joint: jointColor }, alternate) {
   const rand = rng(5);
   const cell = size / 2;
   const joint = Math.max(1.5, (size * 0.35) / (cm * 2)); // joint de 7 mm, quelle que soit la taille
   const light = (rgb[0] + rgb[1] + rgb[2]) / 3 > 110 || alternate;
-  ctx.fillStyle = light ? '#9a9d98' : '#777a7b';
+  ctx.fillStyle = jointColor || (light ? '#9a9d98' : '#777a7b');
   ctx.fillRect(0, 0, size, size);
   for (let y = 0; y < 2; y += 1) for (let x = 0; x < 2; x += 1) {
     const base = alternate && (x + y) % 2 ? [226, 224, 218] : rgb;
@@ -148,8 +148,8 @@ function grain(ctx, size) {
 export const FLOOR_LOOK = {
   parquet: { draw: parquet, repeat: 120, roughness: 0.55, clearcoat: 0.25 },
   herringbone: { draw: herringbone, repeat: 90, offset: 45, roughness: 0.55, clearcoat: 0.25 },
-  tile: { draw: (ctx, size, rgb, cm) => tiles(ctx, size, rgb, cm, false), roughness: 0.3, clearcoat: 0.4 },
-  checker: { draw: (ctx, size, rgb, cm) => tiles(ctx, size, rgb, cm, true), roughness: 0.3, clearcoat: 0.4 },
+  tile: { draw: (ctx, size, rgb, floor) => tiles(ctx, size, rgb, floor, false), roughness: 0.3, clearcoat: 0.4 },
+  checker: { draw: (ctx, size, rgb, floor) => tiles(ctx, size, rgb, floor, true), roughness: 0.3, clearcoat: 0.4 },
   concrete: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 23, count: 2600, min: 2, max: 28, spread: 0.48, alpha: 0.17 }), repeat: 240, roughness: 0.82, clearcoat: 0 },
   lino: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 31, count: 9000, min: 1, max: 6, spread: 0.3, alpha: 0.35 }), repeat: 150, roughness: 0.6, clearcoat: 0.1 },
   carpet: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 37, count: 26000, min: 1, max: 3.5, spread: 0.75, alpha: 0.7 }), repeat: 60, roughness: 1, clearcoat: 0 },
@@ -159,7 +159,7 @@ export const FLOOR_LOOK = {
 // veil : part de blanc posée dessus (0 en Réaliste) pour que cotes et meubles restent lisibles.
 export const floorKey = (floor) => [floor.type, floor.tone, floor.angle, floor.size].join(':');
 const drawFloor = (floor, veil) => (ctx, size) => {
-  FLOOR_LOOK[floor.type].draw(ctx, size, toRgb(floor.hex), floor.size);
+  FLOOR_LOOK[floor.type].draw(ctx, size, toRgb(floor.hex), floor);
   if (!veil) return;
   ctx.fillStyle = `rgba(251,252,251,${veil})`;
   ctx.fillRect(0, 0, size, size);

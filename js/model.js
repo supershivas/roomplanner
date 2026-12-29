@@ -30,7 +30,9 @@ export const OBJECT_TYPES = {
   table: { label: 'Table (4 pieds)', name: 'Table', w: 120, d: 80, h: 75, elev: 0, color: '#c9a77b' },
   chair: { label: 'Chaise (4 pieds)', name: 'Chaise', w: 45, d: 45, h: 85, elev: 0, color: '#bda78d' },
   // IKEA TROTTEN assis-debout électrique, décor frêne/blanc : 160 × 80 cm, hauteur réglable de 71 à 118 cm.
-  desk: { label: 'Bureau réglable', name: 'Bureau TROTTEN', w: 160, d: 80, h: 71, elev: 0, color: '#dcc7a3', extra: { frame: 'white' } },
+  desk: { label: 'Bureau TROTTEN', name: 'Bureau TROTTEN', w: 160, d: 80, h: 71, elev: 0, color: '#dcc7a3', extra: { frame: 'white' } },
+  // IKEA MITTZON assis-debout électrique : plateaux de 120, 140 ou 160 × 60 ou 80 cm, hauteur réglable de 62 à 126 cm.
+  mittzon: { label: 'Bureau MITTZON', name: 'Bureau MITTZON', w: 140, d: 80, h: 72, elev: 0, color: '#bba68b', extra: { frame: 'white' } },
   shelf: { label: 'Étagère', name: 'Étagère', w: 80, d: 35, h: 180, elev: 0, color: '#bba68b' },
   door: { label: 'Porte', name: 'Porte', w: 80, d: 8, h: 205, elev: 0, color: '#dce8f5' },
   window: { label: 'Fenêtre', name: 'Fenêtre', w: 100, d: 8, h: 100, elev: 90, color: '#b7d8e9' },
@@ -63,6 +65,7 @@ const WOODS = {
 const TILES = {
   white: ['Blanc cassé', '#dddcd9'], beige: ['Beige', '#d2c4ad'], grey: ['Gris clair', '#b4b6b6'],
   slate: ['Ardoise', '#565b60'], black: ['Noir', '#2e3033'], terracotta: ['Terre cuite', '#b46e50'], green: ['Vert sauge', '#93a893'],
+  yellow: ['Jaune, joints gris foncé', '#e3b73c', '#4a4d50'], // troisième valeur : couleur des joints
 };
 const TILE_SIZES = [10, 20, 30, 45, 60, 80];
 export const FLOORS = {
@@ -85,7 +88,7 @@ export function floorOf(state) {
   const tone = Object.hasOwn(def.tones, state.floorTone) ? state.floorTone : Object.keys(def.tones)[0];
   const angle = def.turn && FLOOR_ANGLES.includes(Number(state.floorAngle)) ? Number(state.floorAngle) : 0;
   const size = def.sizes ? (def.sizes.includes(Number(state.floorSize)) ? Number(state.floorSize) : def.size) : null;
-  return { type, tone, angle, size, name: def.tones[tone][0], hex: def.tones[tone][1] };
+  return { type, tone, angle, size, name: def.tones[tone][0], hex: def.tones[tone][1], joint: def.tones[tone][2] };
 }
 
 // Réglages du rendu 3D : préférences d'affichage, hors historique d'annulation.
@@ -137,7 +140,8 @@ export const itemElevation = (it) => Math.max(0, num(it.elevation, OBJECT_TYPES[
 
 // Tables et bureaux : écrans au fond du plateau (côté haut du plan sans rotation), clavier et souris devant.
 export const SCREENS_MAX = 3;
-export const hasWorkstation = (it) => it.type === 'table' || it.type === 'desk';
+export const isDesk = (it) => it.type === 'desk' || it.type === 'mittzon'; // bureaux à piètement réglable
+export const hasWorkstation = (it) => it.type === 'table' || isDesk(it);
 export const screenCount = (it) => (hasWorkstation(it) ? clamp(Math.round(num(it.screens, 0)), 0, SCREENS_MAX) : 0);
 // Position des écrans, clavier et souris, depuis le centre du plateau (partagée par le 2D et la 3D).
 export function workstation(it) {
@@ -515,7 +519,7 @@ export function validateProject(data) {
       color: String(raw.color || def.color),
       comment: String(raw.comment || ''),
       ...(hasWorkstation({ type }) ? { screens: screenCount({ ...raw, type }), keyboard: raw.keyboard === true } : {}),
-      ...(type === 'desk' ? { frame: raw.frame === 'white' ? 'white' : 'dark' } : {}),
+      ...(isDesk({ type }) ? { frame: raw.frame === 'white' ? 'white' : 'dark' } : {}),
       ...(type === 'ironing' ? { steam: raw.steam === true } : {}),
       ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, sides: shelfSides(raw), noSides: undefined } : {}),
     };
