@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.12.1 — 2026-12-29
+- Corrige les ombres des spots, qui se décollaient du pied des piliers et des meubles
+
 ## 1.12.0 — 2026-12-29
 - Le sol choisi s'affiche aussi sur le plan 2D et en 3D Éditeur, en couleurs adoucies
 

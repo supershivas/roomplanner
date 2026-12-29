@@ -164,7 +164,8 @@ export function createView3d(container, { onUnavailable } = {}) {
   // ── Matériaux ──
   function std(realistic, color, opts = {}) {
     const { clearcoat, ...rest } = opts; // clearcoat n'existe que sur les matériaux physiques
-    const base = { color, roughness: 0.8, metalness: 0, ...rest };
+    // Ombre portée par les deux faces : avec les seules faces arrière, un fil de lumière passe au pied des objets.
+    const base = { color, roughness: 0.8, metalness: 0, shadowSide: THREE.DoubleSide, ...rest };
     return realistic ? new THREE.MeshPhysicalMaterial({ ...base, clearcoat: clearcoat || 0 }) : new THREE.MeshStandardMaterial(base);
   }
 
@@ -818,7 +819,9 @@ export function createView3d(container, { onUnavailable } = {}) {
       light.position.copy(pos);
       light.castShadow = castShadow;
       light.shadow.mapSize.set(realistic && render.softShadows ? 1024 : 512, realistic && render.softShadows ? 1024 : 512);
-      light.shadow.bias = -0.0006;
+      // Un spot mesure la profondeur en perspective : le même décalage y vaut bien plus de centimètres
+      // que pour une lampe (0,0006 = 8 cm au sol) et décollerait l'ombre du pied des objets.
+      light.shadow.bias = src.type === 'spot' ? -0.00003 : -0.0006;
       light.shadow.normalBias = 1;
       light.shadow.camera.near = 4;
       rig.add(light);
