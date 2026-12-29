@@ -2,15 +2,17 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, WALL_THICKNESS, isOpening, bounds, clamp, round5, dist, wallRings, inwardNormals,
-  signedArea, interiorCenter, projectOnSegment, snapOpeningToWall, doorSwing,
+  signedArea, interiorCenter, nearestWall, doorSwing, itemBox,
 } from './model.js';
 import { createObjectAt, closeContour, setWallLength, blocked } from './actions.js';
+import { captureSelection, selectionBox } from './selection.js';
 import { numberDialog, say } from './dialogs.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SNAP_PX = 10; // portée de l'aimant, en pixels écran
 const CLOSE_PX = 14; // distance pour fermer un contour
 const DRAG_PX = 3; // seuil avant qu'un clic devienne un glissé
+const TOUCH = matchMedia('(pointer: coarse)');
 
 const el = (tag, attrs = {}, parent = null) => {
   const n = document.createElementNS(NS, tag);
@@ -32,6 +34,7 @@ export function createPlan2d(svg) {
   let spaceDown = false;
   const touches = new Map(); // pointeurs tactiles actifs (pincement)
   let pinch = null;
+  let lastWidth = 0; // largeur pour laquelle la vue est réglée
 
   // ── Vue ────────────────────────────────────────────────────────────────
   const size = () => ({ cw: svg.clientWidth || 1, ch: svg.clientHeight || 1 });
@@ -51,36 +54,43 @@ export function createPlan2d(svg) {
     return { x: q.x, y: q.y };
   }
 
-  function fit() {
+  function fit({ reserve = true } = {}) {
     const { state } = store;
     const all = [
       ...state.room,
       ...state.columns.flatMap((c) => c.points),
-      ...state.items.flatMap((it) => [{ x: it.x, y: it.y }, { x: it.x + it.w, y: it.y + it.d }]),
+      ...state.items.flatMap((it) => { const bb = itemBox(it); return [{ x: bb.x0, y: bb.y0 }, { x: bb.x1, y: bb.y1 }]; }),
       ...state.lights.map((l) => ({ x: l.x, y: l.planY })),
     ];
     const { cw, ch } = size();
-    if (!all.length) { view.cx = 400; view.cy = 300; view.w = Math.max(900, (700 * cw) / ch); applyViewBox(); return; }
+    lastWidth = cw; // le cadrage tient déjà compte de cette largeur
+    if (!all.length) { view.cx = 400; view.cy = 300; view.w = Math.max(900, (700 * cw) / ch); render(); return; }
     const b = bounds(all);
     const pad = 80;
     const bw = b.maxX - b.minX + pad * 2;
     const bh = b.maxY - b.minY + pad * 2;
-    view.cx = (b.minX + b.maxX) / 2;
+    // Place réservée au panneau de droite, pour qu'il ne recouvre pas la pièce en s'ouvrant.
+    const inspector = document.getElementById('inspector');
+    const free = reserve && inspector.hidden && window.innerWidth > 900 ? cw - 320 : cw;
+    const w = Math.max(300, bw, (bh * free) / ch);
+    view.w = (w * cw) / free;
+    view.cx = (b.minX + b.maxX) / 2 + (view.w - w) / 2;
     view.cy = (b.minY + b.maxY) / 2;
-    view.w = Math.max(300, bw, (bh * cw) / ch);
-    applyViewBox();
     render();
   }
 
   // ── Aimant ─────────────────────────────────────────────────────────────
-  function anchors(excludeId) {
+  const NONE = { ids: new Set(), vertices: [] };
+
+  // Lignes d'alignement : murs, colonnes et objets, sauf ce qui est en train de bouger.
+  function anchors(moving = NONE) {
     const { state } = store;
     const xs = [];
     const ys = [];
-    for (const p of state.room) { xs.push(p.x); ys.push(p.y); }
-    for (const c of state.columns) for (const p of c.points) { xs.push(p.x); ys.push(p.y); }
+    state.room.forEach((p, i) => { if (!moving.vertices.includes(i)) { xs.push(p.x); ys.push(p.y); } });
+    for (const c of state.columns) if (!moving.ids.has(c.id)) for (const p of c.points) { xs.push(p.x); ys.push(p.y); }
     for (const it of state.items) {
-      if (it.id === excludeId) continue;
+      if (moving.ids.has(it.id)) continue;
       const bb = itemBox(it);
       xs.push(bb.x0, bb.cx, bb.x1);
       ys.push(bb.y0, bb.cy, bb.y1);
@@ -88,25 +98,18 @@ export function createPlan2d(svg) {
     return { xs, ys };
   }
 
-  // Emprise rectangulaire (axes du plan) d'un objet, rotation comprise.
-  function itemBox(it) {
-    const r = ((it.rot || 0) * Math.PI) / 180;
-    const hw = (Math.abs(it.w * Math.cos(r)) + Math.abs(it.d * Math.sin(r))) / 2;
-    const hh = (Math.abs(it.w * Math.sin(r)) + Math.abs(it.d * Math.cos(r))) / 2;
-    const cx = it.x + it.w / 2;
-    const cy = it.y + it.d / 2;
-    return { cx, cy, hw, hh, x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
-  }
-
   // Point libre (murs, mesure) : aimanté aux sommets et à la grille de 5 cm.
-  function snapPoint(p, { noSnap = false, excludeId = null } = {}) {
+  function snapPoint(p, { noSnap = false, moving = NONE } = {}) {
     guides = [];
     if (noSnap) return { x: p.x, y: p.y };
     const thr = SNAP_PX * cmPerPx();
     const { state } = store;
-    const cands = [...state.room, ...state.columns.flatMap((c) => c.points)];
+    const cands = [
+      ...state.room.filter((q, i) => !moving.vertices.includes(i)),
+      ...state.columns.filter((c) => !moving.ids.has(c.id)).flatMap((c) => c.points),
+    ];
     for (const it of state.items) {
-      if (it.id === excludeId) continue;
+      if (moving.ids.has(it.id)) continue;
       const bb = itemBox(it);
       cands.push({ x: bb.x0, y: bb.y0 }, { x: bb.x1, y: bb.y0 }, { x: bb.x0, y: bb.y1 }, { x: bb.x1, y: bb.y1 }, { x: bb.cx, y: bb.cy });
     }
@@ -118,29 +121,33 @@ export function createPlan2d(svg) {
     return best ? { x: best.x, y: best.y } : { x: round5(p.x), y: round5(p.y) };
   }
 
-  // Objet en cours de déplacement : ses bords et son centre s'aimantent aux lignes des autres éléments.
-  function snapItemPosition(it, nx, ny, noSnap) {
+  // Sélection en cours de déplacement : ses bords et son centre s'aimantent aux lignes des autres
+  // éléments, sinon à la grille de 5 cm. axis : 'x' ou 'y' pour ne bouger que dans un sens.
+  function snapMove(cap, dx, dy, { noSnap, axis }) {
     guides = [];
-    if (noSnap) return { x: nx, y: ny };
+    if (noSnap) return { dx: axis === 'y' ? 0 : dx, dy: axis === 'x' ? 0 : dy };
     const thr = SNAP_PX * cmPerPx();
-    const probe = { ...it, x: nx, y: ny };
-    const bb = itemBox(probe);
-    const { xs, ys } = anchors(it.id);
-    const best = (anchorsList, lines) => {
+    const { xs, ys } = anchors(cap);
+    const { minX, maxX, minY, maxY } = cap.box;
+    const best = (edges, lines) => {
       let res = null;
-      for (const a of anchorsList) for (const l of lines) {
+      for (const a of edges) for (const l of lines) {
         const d = l - a;
         if (Math.abs(d) < thr && (!res || Math.abs(d) < Math.abs(res.d))) res = { d, line: l };
       }
       return res;
     };
-    const sx = best([bb.x0, bb.cx, bb.x1], xs);
-    const sy = best([bb.y0, bb.cy, bb.y1], ys);
-    let x = nx;
-    let y = ny;
-    if (sx) { x += sx.d; guides.push({ x: sx.line }); } else x = round5(nx);
-    if (sy) { y += sy.d; guides.push({ y: sy.line }); } else y = round5(ny);
-    return { x, y };
+    let mx = 0;
+    let my = 0;
+    if (axis !== 'y') {
+      const sx = best([minX + dx, (minX + maxX) / 2 + dx, maxX + dx], xs);
+      if (sx) { mx = dx + sx.d; guides.push({ x: sx.line }); } else mx = round5(cap.origin.x + dx) - cap.origin.x;
+    }
+    if (axis !== 'x') {
+      const sy = best([minY + dy, (minY + maxY) / 2 + dy, maxY + dy], ys);
+      if (sy) { my = dy + sy.d; guides.push({ y: sy.line }); } else my = round5(cap.origin.y + dy) - cap.origin.y;
+    }
+    return { dx: mx, dy: my };
   }
 
   const constrain = (p, base, shift) => {
@@ -190,20 +197,22 @@ export function createPlan2d(svg) {
     const band = el('path', { d: `${ring(rings.outer)} ${ring(rings.inner)}`, class: `wall-band${selected ? ' selected' : ''}`, fill: state.wallColor, 'data-kind': 'wall' }, g);
     band.style.fill = state.wallColor;
 
-    if (selected) {
-      const a = room[ui.wall % room.length];
-      const b = room[(ui.wall + 1) % room.length];
-      el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'wall-sel' }, g);
-    }
+    const picked = new Set(ui.group?.vertices ?? []);
+    room.forEach((a, i) => {
+      const j = (i + 1) % room.length;
+      if (!(selected && ui.wall % room.length === i) && !(picked.has(i) && picked.has(j))) return;
+      const o = rings.outer;
+      el('line', { x1: (a.x + o[i].x) / 2, y1: (a.y + o[i].y) / 2, x2: (room[j].x + o[j].x) / 2, y2: (room[j].y + o[j].y) / 2, class: 'wall-sel' }, g);
+    });
 
-    // Cotes de chaque mur, côté extérieur
+    // Cotes utiles (d'angle à angle, à l'intérieur), écrites du côté extérieur pour rester lisibles
     const normals = inwardNormals(room);
     room.forEach((a, i) => {
       const b = room[(i + 1) % room.length];
       const len = dist(a, b);
       if (len / px < 46) return;
       const n = normals[i];
-      const off = WALL_THICKNESS / 2 + 13 * px;
+      const off = WALL_THICKNESS + 13 * px;
       const mid = { x: (a.x + b.x) / 2 - n.x * off, y: (a.y + b.y) / 2 - n.y * off };
       const t = el('text', { x: mid.x, y: mid.y, 'font-size': fs, class: `dim-txt${selected && ui.wall === i ? ' dim-sel' : ''}` }, g);
       t.textContent = fmt(len);
@@ -224,20 +233,28 @@ export function createPlan2d(svg) {
       return;
     }
     room.forEach((p, i) => {
-      const r = (selected ? 6 : 4) * px;
-      const sel = selected && ui.vertex === i;
-      el('circle', { cx: p.x, cy: p.y, r, class: `vertex${sel ? ' selected' : ''}`, 'data-kind': 'vertex', 'data-index': i, opacity: selected ? 1 : 0.7 }, g);
+      const sel = (selected && ui.vertex === i) || picked.has(i);
+      const r = (selected || sel ? 6 : 4) * px;
+      el('circle', { cx: p.x, cy: p.y, r, class: `vertex${sel ? ' selected' : ''}`, 'data-kind': 'vertex', 'data-index': i, opacity: selected || sel ? 1 : 0.7 }, g);
+      touchTarget(g, p.x, p.y, px, { 'data-kind': 'vertex', 'data-index': i });
     });
   }
 
+  // Au doigt, les points ont une zone de prise invisible plus large que leur dessin.
+  function touchTarget(g, x, y, px, data) {
+    if (TOUCH.matches) el('circle', { cx: x, cy: y, r: 16 * px, class: 'touch-target', ...data }, g);
+  }
+
+  const isSelected = (id) => store.ui.selected === id || store.ui.light === id || !!store.ui.group?.ids.includes(id);
+
   function drawColumn(g, col, px) {
     const { ui } = store;
-    const selected = ui.selected === col.id;
+    const selected = isSelected(col.id);
     const poly = el('polygon', { points: pts(col.points), class: `column-shape${selected ? ' selected' : ''}`, 'data-kind': 'column', 'data-id': col.id }, g);
     poly.style.fill = col.color;
     poly.style.fillOpacity = 0.85;
     if (col.locked) lockBadge(g, col.points[0].x, col.points[0].y, px);
-    if (selected && !col.locked) {
+    if (ui.selected === col.id && !col.locked) {
       col.points.forEach((p, i) => {
         el('circle', { cx: p.x, cy: p.y, r: 6 * px, class: `vertex${ui.vertex === i ? ' selected' : ''}`, 'data-kind': 'cvertex', 'data-id': col.id, 'data-index': i }, g);
       });
@@ -245,8 +262,7 @@ export function createPlan2d(svg) {
   }
 
   function drawItem(g, it, fs, px) {
-    const { ui } = store;
-    const selected = ui.selected === it.id;
+    const selected = isSelected(it.id);
     const grp = el('g', {
       class: `item t-${it.type}${selected ? ' selected' : ''}${it.locked ? ' locked' : ''}`,
       transform: `translate(${it.x} ${it.y}) rotate(${it.rot || 0} ${it.w / 2} ${it.d / 2})`,
@@ -370,8 +386,7 @@ export function createPlan2d(svg) {
   }
 
   function drawLight(g, l, fs, px) {
-    const { ui } = store;
-    const grp = el('g', { class: `light${ui.light === l.id ? ' selected' : ''}`, 'data-kind': 'light', 'data-id': l.id, transform: `translate(${l.x} ${l.planY})` }, g);
+    const grp = el('g', { class: `light${isSelected(l.id) ? ' selected' : ''}`, 'data-kind': 'light', 'data-id': l.id, transform: `translate(${l.x} ${l.planY})` }, g);
     const r = 9 * px;
     if (l.type !== 'ambient') {
       for (let i = 0; i < 8; i += 1) {
@@ -415,7 +430,13 @@ export function createPlan2d(svg) {
         const hy = -34 * px;
         el('line', { x1: it.w / 2, y1: 0, x2: it.w / 2, y2: hy, class: 'rot-link' }, grp);
         el('circle', { cx: it.w / 2, cy: hy, r: 6 * px, class: 'rot-dot', 'data-kind': 'rot', 'data-id': it.id }, grp);
+        touchTarget(grp, it.w / 2, hy, px, { 'data-kind': 'rot', 'data-id': it.id });
       }
+    }
+    if (ui.group) drawGroup(g, px);
+    if (drag?.kind === 'marquee' && drag.moved) {
+      const { a, b } = drag;
+      el('rect', { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y), class: 'marquee' }, g);
     }
     // Lignes d'aimantation
     const { cw, ch } = size();
@@ -426,6 +447,26 @@ export function createPlan2d(svg) {
     });
     drawDraft(g, fs, px);
     drawMeasure(g, fs, px);
+  }
+
+  // Cadre et poignée de rotation d'une sélection multiple
+  function drawGroup(g, px) {
+    if (drag?.kind === 'rotgroup' && drag.moved) {
+      const { pivot, radius, angle } = drag;
+      const h = { x: pivot.x + radius * Math.cos(angle), y: pivot.y + radius * Math.sin(angle) };
+      el('line', { x1: pivot.x, y1: pivot.y, x2: h.x, y2: h.y, class: 'rot-link' }, g);
+      el('circle', { cx: h.x, cy: h.y, r: 6 * px, class: 'rot-dot' }, g);
+      return;
+    }
+    const b = selectionBox();
+    if (!b) return;
+    const m = 8 * px;
+    el('rect', { x: b.minX - m, y: b.minY - m, width: b.maxX - b.minX + 2 * m, height: b.maxY - b.minY + 2 * m, class: 'group-box' }, g);
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = b.minY - m - 30 * px;
+    el('line', { x1: cx, y1: b.minY - m, x2: cx, y2: cy, class: 'rot-link' }, g);
+    el('circle', { cx, cy, r: 6 * px, class: 'rot-dot', 'data-kind': 'rotgroup' }, g);
+    touchTarget(g, cx, cy, px, { 'data-kind': 'rotgroup' });
   }
 
   function drawDraft(g, fs, px) {
@@ -464,7 +505,36 @@ export function createPlan2d(svg) {
   }
 
   // ── Interactions ───────────────────────────────────────────────────────
-  const hitOf = (e) => e.target.closest?.('[data-kind]');
+  // Le rendu remplace les éléments à chaque clic : on cherche sous le pointeur plutôt que e.target.
+  const hitOf = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-kind]');
+
+  // Ajoute un élément, un sommet ou un mur (ses deux angles) à la sélection, ou l'en retire.
+  function toggle({ ids = [], vertices = [] }) {
+    const { sel } = store;
+    const flip = (all, some) => (some.length && some.every((x) => all.includes(x)) ? all.filter((x) => !some.includes(x)) : [...new Set([...all, ...some])]);
+    store.setGroup(flip(sel.ids, ids), flip(sel.vertices, vertices));
+  }
+  const includes = ({ ids = [], vertices = [] }) => {
+    const { sel } = store;
+    return ids.every((x) => sel.ids.includes(x)) && vertices.every((x) => sel.vertices.includes(x));
+  };
+
+  // Éléments et sommets touchés par le rectangle de sélection (sauf ce qui est verrouillé).
+  function inside(a, b) {
+    const { state } = store;
+    const x0 = Math.min(a.x, b.x);
+    const x1 = Math.max(a.x, b.x);
+    const y0 = Math.min(a.y, b.y);
+    const y1 = Math.max(a.y, b.y);
+    const has = (p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    const ids = [
+      ...state.items.filter((it) => { const bb = itemBox(it); return bb.x1 >= x0 && bb.x0 <= x1 && bb.y1 >= y0 && bb.y0 <= y1; }),
+      ...state.columns.filter((c) => c.points.some(has)),
+      ...state.lights.filter((l) => has({ x: l.x, y: l.planY })),
+    ].filter((x) => !x.locked).map((x) => x.id);
+    const vertices = state.roomLocked ? [] : state.room.flatMap((p, i) => (has(p) ? [i] : []));
+    return { ids, vertices };
+  }
 
   function startPan(e) {
     drag = { kind: 'pan', cx: view.cx, cy: view.cy, sx: e.clientX, sy: e.clientY, moved: false };
@@ -477,8 +547,9 @@ export function createPlan2d(svg) {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) {
         const [a, b] = [...touches.values()];
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w };
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
         drag = null;
+        guides = [];
         return;
       }
     }
@@ -508,46 +579,58 @@ export function createPlan2d(svg) {
     const hit = hitOf(e);
     const kind = hit?.dataset.kind;
     const id = hit?.dataset.id;
-    if (kind === 'vertex') {
-      const index = Number(hit.dataset.index);
-      store.select({ id: 'room', vertex: index, wall: ui.wall });
-      drag = { kind: 'vertex', index, moved: false, sx: e.clientX, sy: e.clientY };
-    } else if (kind === 'cvertex') {
+    const at = { moved: false, sx: e.clientX, sy: e.clientY, p };
+    if (kind === 'cvertex') {
       store.select({ id, vertex: Number(hit.dataset.index) });
-      drag = { kind: 'cvertex', id, index: Number(hit.dataset.index), moved: false, sx: e.clientX, sy: e.clientY };
-    } else if (kind === 'rot') {
-      drag = { kind: 'rot', id, moved: false, sx: e.clientX, sy: e.clientY };
-    } else if (kind === 'item') {
-      const it = state.items.find((x) => x.id === id);
-      store.select({ id });
-      drag = { kind: 'item', id, ox: p.x - it.x, oy: p.y - it.y, start: { x: it.x, y: it.y }, moved: false, sx: e.clientX, sy: e.clientY };
-    } else if (kind === 'column') {
-      const col = state.columns.find((c) => c.id === id);
-      store.select({ id });
-      drag = { kind: 'column', id, start: p, original: col.points.map((q) => ({ ...q })), moved: false, sx: e.clientX, sy: e.clientY };
-    } else if (kind === 'light') {
-      const l = state.lights.find((x) => x.id === id);
-      store.select({ light: id });
-      drag = { kind: 'light', id, ox: p.x - l.x, oy: p.y - l.planY, moved: false, sx: e.clientX, sy: e.clientY };
-    } else if (kind === 'wall') {
-      const near = state.room.length >= 3 ? nearestWallIndex(p) : 0;
-      store.select({ id: 'room', wall: near });
-    } else {
-      startPan(e);
+      if (!store.isLocked(id)) drag = { ...at, kind, id, index: Number(hit.dataset.index) };
+      return;
     }
+    if (kind === 'rot') {
+      if (!store.isLocked(id)) drag = { ...at, kind, id };
+      return;
+    }
+    if (kind === 'rotgroup') {
+      const cap = captureSelection();
+      if (!cap.count) { blockedSelection(); return; }
+      const box = selectionBox();
+      const pivot = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+      drag = { ...at, kind, cap, pivot, radius: dist(p, pivot), from: Math.atan2(p.y - pivot.y, p.x - pivot.x), angle: 0 };
+      return;
+    }
+
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey || tool === 'marquee';
+    if (!kind) {
+      if (additive) drag = { ...at, kind: 'marquee', a: p, b: p, keep: e.shiftKey || e.ctrlKey || e.metaKey ? store.sel : { ids: [], vertices: [] } };
+      else startPan(e);
+      return;
+    }
+    const wall = kind === 'wall' ? nearestWall(p, state.room).index : null;
+    const target = { ids: [], vertices: [] };
+    if (kind === 'vertex') target.vertices = [Number(hit.dataset.index)];
+    else if (wall !== null) target.vertices = [wall, (wall + 1) % state.room.length];
+    else target.ids = [id];
+    const single = () => {
+      if (kind === 'vertex') store.select({ id: 'room', vertex: target.vertices[0], wall: target.vertices[0] });
+      else if (wall !== null) store.select({ id: 'room', wall });
+      else store.select(kind === 'light' ? { light: id } : { id });
+    };
+
+    // Clic simple hors de la sélection : il la remplace. Avec Maj ou l'outil de sélection multiple, il
+    // l'étend. Sur un élément déjà sélectionné, on attend de savoir s'il s'agit d'un clic ou d'un glissé.
+    let onClick = null;
+    if (additive) { if (includes(target)) onClick = () => toggle(target); else toggle(target); }
+    else if (store.ui.group && includes(target)) onClick = single;
+    else single();
+
+    const cap = captureSelection();
     // Un élément verrouillé reste sélectionnable mais ne se déplace pas.
-    if (drag && drag.kind !== 'pan' && store.isLocked(drag.kind === 'vertex' ? 'room' : drag.id)) drag = null;
+    if (!cap.count && !onClick) return;
+    // Un mur seul glisse perpendiculairement à lui-même : ses voisins restent d'équerre.
+    const normal = wall !== null && !store.ui.group ? inwardNormals(state.room)[wall] : null;
+    drag = { ...at, kind: 'move', cap, onClick, normal };
   });
 
-  function nearestWallIndex(p) {
-    const { room } = store.state;
-    let best = { i: 0, d: Infinity };
-    room.forEach((a, i) => {
-      const d = projectOnSegment(p, a, room[(i + 1) % room.length]).d;
-      if (d < best.d) best = { i, d };
-    });
-    return best.i;
-  }
+  const blockedSelection = () => say('Tout ce qui est sélectionné est verrouillé.');
 
   function addDraftPoint(e, p) {
     let q = snapPoint(p, { noSnap: e.altKey });
@@ -568,7 +651,7 @@ export function createPlan2d(svg) {
     else { store.setTool('select'); render(); }
   }
 
-  function cancelDraft() { draft = []; cursor = null; guides = []; measure = null; render(); }
+  function cancelDraft() { draft = []; cursor = null; guides = []; measure = null; drag = null; render(); }
 
   window.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
@@ -576,17 +659,29 @@ export function createPlan2d(svg) {
       if (pinch && touches.size === 2) {
         const [a, b] = [...touches.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
+        // Le point du plan sous les doigts les suit : pincer zoome et déplace à la fois.
+        const mid = { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 };
+        const before = toPlan({ clientX: pinch.mx, clientY: pinch.my });
         view.w = clamp(pinch.w * (pinch.d / Math.max(1, d)), 100, 20000);
+        applyViewBox();
+        const after = toPlan(mid);
+        view.cx += before.x - after.x;
+        view.cy += before.y - after.y;
+        pinch.mx = mid.clientX;
+        pinch.my = mid.clientY;
         render();
         return;
       }
     }
     if (!drag) return;
     const { state } = store;
+    // Annulation ou changement d'onglet pendant un glissé : les éléments saisis n'existent plus.
+    if (drag.cap && drag.cap.state !== state) { drag = null; return; }
     if (!drag.moved) {
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < DRAG_PX) return;
       drag.moved = true;
-      if (drag.kind !== 'pan') store.checkpoint();
+      if (drag.kind === 'move' && !drag.cap.count) { drag = null; blockedSelection(); return; }
+      if (drag.kind !== 'pan' && drag.kind !== 'marquee') store.checkpoint();
     }
     if (drag.kind === 'pan') {
       view.cx = drag.cx - (e.clientX - drag.sx) * cmPerPx();
@@ -595,32 +690,19 @@ export function createPlan2d(svg) {
       return;
     }
     const p = toPlan(e);
-    if (drag.kind === 'item') {
-      const it = state.items.find((x) => x.id === drag.id);
-      if (!it) return;
-      let nx = p.x - drag.ox;
-      let ny = p.y - drag.oy;
-      if (e.shiftKey) { if (Math.abs(nx - drag.start.x) >= Math.abs(ny - drag.start.y)) ny = drag.start.y; else nx = drag.start.x; }
-      const pos = snapItemPosition(it, nx, ny, e.altKey);
-      it.x = pos.x;
-      it.y = pos.y;
-      if (isOpening(it)) snapOpeningToWall(it, state.room);
-    } else if (drag.kind === 'vertex') {
-      const q = snapPoint(p, { noSnap: e.altKey });
-      state.room[drag.index] = q;
+    if (drag.kind === 'marquee') { drag.b = p; render(); return; }
+    if (drag.kind === 'move') moveSelection(e, p);
+    else if (drag.kind === 'rotgroup') {
+      const { cap, pivot } = drag;
+      let deg = ((Math.atan2(p.y - pivot.y, p.x - pivot.x) - drag.from) * 180) / Math.PI;
+      if (!e.altKey) deg = Math.round(deg / 15) * 15;
+      deg = Math.round(deg * 10) / 10;
+      drag.angle = drag.from + (deg * Math.PI) / 180;
+      cap.rotate(deg, pivot);
+      say(`Rotation : ${fmt(((deg + 540) % 360) - 180)}°`, 1500);
     } else if (drag.kind === 'cvertex') {
       const col = state.columns.find((c) => c.id === drag.id);
-      if (col) col.points[drag.index] = snapPoint(p, { noSnap: e.altKey });
-    } else if (drag.kind === 'column') {
-      const col = state.columns.find((c) => c.id === drag.id);
-      if (col) {
-        const dx = round5(p.x - drag.start.x);
-        const dy = round5(p.y - drag.start.y);
-        col.points = drag.original.map((q) => ({ x: q.x + dx, y: q.y + dy }));
-      }
-    } else if (drag.kind === 'light') {
-      const l = state.lights.find((x) => x.id === drag.id);
-      if (l) { l.x = round5(p.x - drag.ox); l.planY = round5(p.y - drag.oy); }
+      if (col) col.points[drag.index] = snapPoint(p, { noSnap: e.altKey, moving: { ids: new Set([drag.id]), vertices: [] } });
     } else if (drag.kind === 'rot') {
       const it = state.items.find((x) => x.id === drag.id);
       if (it) {
@@ -634,17 +716,54 @@ export function createPlan2d(svg) {
     store.changed();
   });
 
-  window.addEventListener('pointerup', (e) => {
+  function moveSelection(e, p) {
+    const { cap, normal } = drag;
+    const dx = p.x - drag.p.x;
+    const dy = p.y - drag.p.y;
+    if (normal) {
+      let d = dx * normal.x + dy * normal.y;
+      guides = [];
+      if (Math.abs(normal.x) > 0.999 || Math.abs(normal.y) > 0.999) {
+        const axis = Math.abs(normal.x) > 0.5 ? 'x' : 'y';
+        const m = snapMove(cap, d * normal.x, d * normal.y, { noSnap: e.altKey, axis });
+        cap.move(m.dx, m.dy);
+        return;
+      }
+      if (!e.altKey) d = round5(d);
+      cap.move(normal.x * d, normal.y * d);
+      return;
+    }
+    const axis = e.shiftKey ? (Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y') : null;
+    // Un sommet seul s'aimante d'abord aux angles voisins, puis aux alignements.
+    if (cap.count === 1 && cap.vertices.length === 1 && !axis && !e.altKey) {
+      const free = { x: cap.origin.x + dx, y: cap.origin.y + dy };
+      const q = snapPoint(free, { moving: cap });
+      if (q.x !== round5(free.x) || q.y !== round5(free.y)) { cap.move(q.x - cap.origin.x, q.y - cap.origin.y); return; }
+    }
+    const m = snapMove(cap, dx, dy, { noSnap: e.altKey, axis });
+    cap.move(m.dx, m.dy);
+  }
+
+  function endPointer(e) {
     touches.delete(e.pointerId);
     if (touches.size < 2) pinch = null;
     if (!drag) return;
     const finished = drag;
     drag = null;
     guides = [];
-    if (finished.kind === 'pan' && !finished.moved) store.clearSelection();
-    else if (finished.kind !== 'pan' && finished.moved) store.changed();
+    if (finished.kind === 'marquee') {
+      if (finished.moved) {
+        const found = inside(finished.a, finished.b);
+        store.setGroup([...finished.keep.ids, ...found.ids], [...finished.keep.vertices, ...found.vertices]);
+      } else if (store.ui.tool === 'marquee') store.clearSelection();
+    } else if (finished.kind === 'pan') {
+      if (!finished.moved) store.clearSelection();
+    } else if (finished.moved) store.changed();
+    else if (e.type === 'pointerup') finished.onClick?.();
     render();
-  });
+  }
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
 
   svg.addEventListener('pointermove', (e) => {
     const tool = store.ui.tool;
@@ -657,18 +776,32 @@ export function createPlan2d(svg) {
     }
   });
 
-  svg.addEventListener('dblclick', async (e) => {
+  // Double-clic (ou double toucher) repéré à la main : l'élément pressé est redessiné entre les deux
+  // clics, et le navigateur n'émet alors ni click ni dblclick.
+  let lastPress = null;
+  let doubled = false;
+  svg.addEventListener('pointerdown', (e) => {
+    const near = lastPress && e.timeStamp - lastPress.t < 400 && Math.hypot(e.clientX - lastPress.x, e.clientY - lastPress.y) < 8;
+    doubled = !!near && e.button === 0 && !pinch;
+    lastPress = doubled ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  });
+  svg.addEventListener('pointerup', (e) => {
+    if (doubled && !drag?.moved) onDouble(e);
+    doubled = false;
+  });
+
+  async function onDouble(e) {
     const { ui, state } = store;
     if (ui.tool === 'wall') { if (draft.length >= 3) finishDraft(); return; }
     if (ui.tool !== 'select' || state.room.length < 3) return;
     const hit = hitOf(e);
     if (hit?.dataset.kind !== 'wall' || blocked('room')) return;
-    const index = nearestWallIndex(toPlan(e));
+    const index = nearestWall(toPlan(e), state.room).index;
     const a = state.room[index];
     const b = state.room[(index + 1) % state.room.length];
-    const value = await numberDialog('Longueur du mur', 'Nouvelle longueur (cm)', Math.round(dist(a, b)));
+    const value = await numberDialog('Longueur du mur', 'Longueur intérieure (cm)', Math.round(dist(a, b) * 10) / 10);
     if (value !== null) setWallLength(index, value);
-  });
+  }
 
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -689,6 +822,7 @@ export function createPlan2d(svg) {
     if (e.key === 'Backspace' && tool === 'wall' && draft.length) { e.preventDefault(); draft.pop(); render(); }
   });
   window.addEventListener('keyup', (e) => { if (e.code === 'Space') spaceDown = false; });
+  window.addEventListener('blur', () => { spaceDown = false; });
 
   // Changement d'outil : on abandonne le tracé en cours.
   store.subscribe((kind) => {
@@ -699,6 +833,7 @@ export function createPlan2d(svg) {
       guides = [];
       const hints = {
         wall: 'Clique les angles du contour (Maj : à l’équerre). Clique le premier point ou Entrée pour fermer.',
+        marquee: 'Trace un rectangle, ou clique les éléments, points et murs un par un. Glisse ensuite la sélection.',
         object: 'Clique dans le plan pour poser l’objet choisi.',
         measure: 'Clique deux points pour mesurer (Maj : un seul sens, Alt : sans aimant).',
         select: '',
@@ -708,7 +843,6 @@ export function createPlan2d(svg) {
   });
 
   // La largeur change quand l'inspecteur apparaît : on garde l'échelle et le bord gauche du plan.
-  let lastWidth = 0;
   new ResizeObserver(() => {
     const { cw } = size();
     if (lastWidth && cw !== lastWidth) {
@@ -722,18 +856,34 @@ export function createPlan2d(svg) {
 
   return {
     render,
-    fit,
+    fit: () => fit(),
     setGrid(on) { grid = on; render(); },
     cancel: cancelDraft,
     get isDrafting() { return draft.length > 0; },
+    // Plan seul, cadré sur son contenu, sans sélection ni poignées.
     exportSvg() {
+      const { ui } = store;
+      const shown = { ...view };
+      const kept = { ...ui };
+      Object.assign(ui, { selected: null, vertex: null, light: null, group: null });
+      fit({ reserve: false });
       const clone = svg.cloneNode(true);
+      Object.assign(ui, kept);
+      Object.assign(view, shown);
+      render();
+      const { cw, ch } = size();
       clone.setAttribute('xmlns', NS);
-      clone.querySelectorAll('.grid-bg, [data-kind="vertex"], [data-kind="cvertex"], [data-kind="rot"], .rot-link, .wall-sel').forEach((n) => n.remove());
+      clone.setAttribute('width', cw);
+      clone.setAttribute('height', ch);
+      clone.querySelectorAll('.grid-bg, .touch-target, [data-kind="vertex"]').forEach((n) => n.remove());
       const style = document.createElementNS(NS, 'style');
-      style.textContent = [...document.styleSheets].flatMap((sheet) => {
+      const rules = [...document.styleSheets].flatMap((sheet) => {
         try { return [...sheet.cssRules].map((r) => r.cssText); } catch { return []; }
-      }).filter((t) => /^\.(wall-band|room-fill|column-shape|item|door|lbl|dim|light|grid)/.test(t)).join('\n');
+      }).filter((t) => /^\.(wall-band|room-fill|column-shape|item|door|lbl|dim|light|lock)/.test(t)).join('\n');
+      // Hors de la page, les variables CSS n'existent plus : on écrit leur valeur dans le fichier.
+      const root = getComputedStyle(document.documentElement);
+      const names = [...new Set([...rules.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))];
+      style.textContent = `svg { font-family: Inter, sans-serif; ${names.map((n) => `${n}: ${root.getPropertyValue(n)};`).join(' ')} }\n${rules}`;
       clone.prepend(style);
       return new XMLSerializer().serializeToString(clone);
     },

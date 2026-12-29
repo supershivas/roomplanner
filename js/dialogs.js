@@ -40,20 +40,26 @@ export function confirmDialog(title, text, okLabel = 'Confirmer') {
   }, () => true).then((v) => v === true);
 }
 
-// Saisie d'un nombre ; renvoie null si annulé.
-export function numberDialog(title, label, value) {
+function promptDialog(title, label, value, inputMode, read) {
   const dialog = $('prompt');
   const input = $('prompt-input');
   return ask(dialog, () => {
     $('prompt-title').textContent = title;
     $('prompt-label').textContent = label;
+    input.inputMode = inputMode;
     input.value = String(value);
     setTimeout(() => { input.focus(); input.select(); }, 30);
-  }, () => {
-    const n = Number(input.value.replace(',', '.'));
-    return Number.isFinite(n) ? n : null;
-  });
+  }, () => read(input.value));
 }
+
+// Saisie d'un nombre ; renvoie null si annulé.
+export const numberDialog = (title, label, value) => promptDialog(title, label, value, 'decimal', (v) => {
+  const n = Number(v.trim().replace(',', '.'));
+  return v.trim() && Number.isFinite(n) ? n : null;
+});
+
+// Saisie d'un nom ; renvoie null si annulé ou vide.
+export const textDialog = (title, label, value) => promptDialog(title, label, value, 'text', (v) => v.trim() || null);
 
 export function initDialogs() {
   document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));

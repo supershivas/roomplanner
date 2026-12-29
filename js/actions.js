@@ -2,10 +2,11 @@
 // la vue 3D, le panneau, les menus et le clavier.
 import { store } from './store.js';
 import {
-  OBJECT_TYPES, LIGHT_TYPES, newState, interiorCenter, pointInPolygon,
+  OBJECT_TYPES, LIGHT_TYPES, interiorCenter, pointInPolygon, isOpening, inwardNormals, carryOpenings, dist,
   snapOpeningToWall, round5, bounds, LIGHT_DEFAULT_COLOR,
 } from './model.js';
-import { toast, say, confirmDialog } from './dialogs.js';
+import { captureSelection } from './selection.js';
+import { toast, say } from './dialogs.js';
 
 // Refuse de modifier un élément verrouillé (id : 'room', objet, colonne ou lumière).
 export function blocked(id) {
@@ -46,8 +47,14 @@ export function createObjectAt(center, type, { snapToWall = false } = {}) {
   return item;
 }
 
-// Pose l'objet au centre de la pièce (bouton « Ajouter »).
+// Pose l'objet au centre de la pièce (bouton « Ajouter ») ; une porte ou une fenêtre va sur un mur.
 export function addObjectAtCenter(type) {
+  const { room } = store.state;
+  if (room.length >= 3 && isOpening({ type })) {
+    const i = store.ui.wall % room.length;
+    const b = room[(i + 1) % room.length];
+    return createObjectAt({ x: (room[i].x + b.x) / 2, y: (room[i].y + b.y) / 2 }, type, { snapToWall: true });
+  }
   const center = interiorCenter(store.state.room) || planCenterFallback();
   return createObjectAt(center, type);
 }
@@ -60,51 +67,79 @@ function planCenterFallback() {
 }
 
 export function duplicateSelected() {
-  const it = store.selectedItem;
-  if (it) {
-    store.checkpoint();
-    const copy = { ...it, id: store.newId('o'), name: `${it.name} (copie)`, x: it.x + 20, y: it.y + 20 };
-    delete copy.wallIndex;
-    delete copy.locked;
-    store.state.items.push(copy);
-    store.changed();
-    store.select({ id: copy.id });
-    return;
-  }
-  const l = store.selectedLight;
-  if (l) {
-    store.checkpoint();
-    const copy = { ...l, id: store.newId('l'), name: `${l.name} (copie)`, x: l.x + 30, planY: l.planY + 30 };
-    delete copy.locked;
-    store.state.lights.push(copy);
-    store.changed();
-    store.select({ light: copy.id });
-  }
+  const { state } = store;
+  const ids = new Set(store.sel.ids);
+  const offset = 20;
+  const items = state.items.filter((x) => ids.has(x.id));
+  const columns = state.columns.filter((x) => ids.has(x.id));
+  const lights = state.lights.filter((x) => ids.has(x.id));
+  if (!items.length && !columns.length && !lights.length) return;
+  store.checkpoint();
+  const copy = (x, prefix, patch) => {
+    const c = { ...x, id: store.newId(prefix), name: `${x.name} (copie)`, ...patch };
+    delete c.wallIndex;
+    delete c.locked;
+    return c;
+  };
+  const added = [
+    items.map((x) => copy(x, 'o', { x: x.x + offset, y: x.y + offset })),
+    columns.map((x) => copy(x, 'col', { points: x.points.map((p) => ({ x: p.x + offset, y: p.y + offset })) })),
+    lights.map((x) => copy(x, 'l', { x: x.x + offset, planY: x.planY + offset })),
+  ];
+  added[0].forEach((it) => snapOpeningToWall(it, state.room));
+  state.items.push(...added[0]);
+  state.columns.push(...added[1]);
+  state.lights.push(...added[2]);
+  store.changed();
+  store.setGroup(added.flat().map((x) => x.id));
 }
 
 export function deleteSelected() {
   const { state, ui } = store;
-  if (blocked(ui.light || ui.selected)) return;
-  if (ui.light) {
-    store.checkpoint();
-    state.lights = state.lights.filter((l) => l.id !== ui.light);
-    store.changed();
-    store.clearSelection();
-    return;
-  }
-  if (!ui.selected) return;
-  if (ui.selected === 'room') {
-    if (ui.vertex !== null) removeVertex();
-    return;
-  }
-  const id = ui.selected;
-  if (!state.items.some((i) => i.id === id) && !state.columns.some((c) => c.id === id)) return;
+  if (ui.selected === 'room') { if (ui.vertex !== null) removeVertex(); return; }
+  const { ids, vertices } = store.sel;
+  if (!ids.length) { if (vertices.length) removeVertices(vertices); return; }
+  if (!ui.group && blocked(ids[0])) return;
+  const doomed = new Set(ids.filter((id) => !store.isLocked(id)));
+  if (!doomed.size) { toast('Ces éléments sont verrouillés.'); return; }
   store.checkpoint();
-  state.items = state.items.filter((i) => i.id !== id);
-  state.columns = state.columns.filter((c) => c.id !== id);
+  for (const key of ['items', 'columns', 'lights']) state[key] = state[key].filter((x) => !doomed.has(x.id));
   store.changed();
-  store.clearSelection();
-  say('Élément supprimé.');
+  store.pruneSelection();
+  say(doomed.size > 1 ? `${doomed.size} éléments supprimés.` : 'Élément supprimé.');
+}
+
+// ── Déplacement et rotation de la sélection ──
+// Déplace la sélection de dx, dy cm exactement, sans aimant.
+export function moveSelected(dx, dy) {
+  const cap = captureSelection();
+  if (!cap.count) { if (store.sel.ids.length || store.sel.vertices.length) toast('La sélection est verrouillée.'); return false; }
+  store.checkpoint();
+  cap.move(dx, dy);
+  store.changed();
+  return true;
+}
+
+// Déplace le mur sélectionné vers l'extérieur (ou l'intérieur si d est négatif).
+export function moveWallOut(d) {
+  const { state, ui } = store;
+  const n = inwardNormals(state.room)[ui.wall % state.room.length];
+  return moveSelected(-n.x * d, -n.y * d);
+}
+
+export function rotateSelected(deg) {
+  const cap = captureSelection();
+  if (!cap.count) { toast('La sélection est verrouillée.'); return false; }
+  store.checkpoint();
+  cap.rotate(deg, cap.pivot);
+  store.changed();
+  return true;
+}
+
+export function selectAll() {
+  const { state } = store;
+  const free = [...state.items, ...state.columns, ...state.lights].filter((x) => !x.locked).map((x) => x.id);
+  store.setGroup(free, state.roomLocked ? [] : state.room.map((p, i) => i));
 }
 
 export function makeRectangle(w, h) {
@@ -130,7 +165,8 @@ export function addVertex() {
   const a = state.room[i];
   const b = state.room[(i + 1) % state.room.length];
   state.room.splice(i + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  state.items.forEach((it) => { if (Number.isInteger(it.wallIndex) && it.wallIndex > i) it.wallIndex += 1; });
+  // Une ouverture de ce mur peut se trouver sur l'une ou l'autre moitié : on la rattache par proximité.
+  state.items.forEach((it) => { if (it.wallIndex === i) delete it.wallIndex; else if (it.wallIndex > i) it.wallIndex += 1; });
   store.changed();
   store.select({ id: 'room', vertex: i + 1, wall: i });
   say('Point ajouté au milieu du mur. Glisse-le pour le placer.');
@@ -138,32 +174,51 @@ export function addVertex() {
 
 export function removeVertex() {
   const { state, ui } = store;
-  if (blocked('room')) return;
   if (ui.selected !== 'room' || ui.vertex === null || state.room.length <= 3) {
     toast('Sélectionne un sommet (la pièce garde au moins 3 points).');
     return;
   }
+  removeVertices([ui.vertex]);
+}
+
+function removeVertices(list) {
+  const { state } = store;
+  if (blocked('room')) return;
+  if (state.room.length - list.length < 3) { toast('La pièce garde au moins 3 points.'); return; }
   store.checkpoint();
-  state.room.splice(ui.vertex, 1);
+  state.room = state.room.filter((p, i) => !list.includes(i));
   state.items.forEach((it) => { delete it.wallIndex; });
   store.changed();
   store.select({ id: 'room', wall: 0 });
 }
 
+// Longueur intérieure d'un mur : son premier angle reste fixe. Quand c'est possible, le mur
+// suivant est déplacé en entier, pour que les angles de la pièce ne changent pas.
 export function setWallLength(index, desired) {
   if (blocked('room')) return;
-  const { room } = store.state;
+  const { state } = store;
+  const { room } = state;
   if (!(desired > 0)) { toast('Saisis une longueur positive en centimètres.'); return; }
-  const a = room[index];
-  const nextIndex = (index + 1) % room.length;
-  const b = room[nextIndex];
-  const old = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const k = desired / old;
+  const at = (k) => (index + k) % room.length;
+  const [a, b, c, d] = [0, 1, 2, 3].map((k) => room[at(k)]);
+  const old = dist(a, b) || 1;
+  const u = { x: (b.x - a.x) / old, y: (b.y - a.y) / old };
+  const delta = desired - old;
+  const moved = [at(1)];
+  if (room.length > 3) {
+    const v = { x: d.x - c.x, y: d.y - c.y };
+    const len = Math.hypot(v.x, v.y) || 1;
+    const parallel = Math.abs(u.x * v.y - u.y * v.x) / len < 0.01;
+    // Le mur d'en face change d'autant : on renonce s'il devait disparaître.
+    if (parallel && len - delta * Math.sign(u.x * v.x + u.y * v.y) > 1) moved.push(at(2));
+  }
   store.checkpoint();
-  room[nextIndex] = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  const carry = carryOpenings(state, new Set(moved));
+  for (const i of moved) room[i] = { x: room[i].x + u.x * delta, y: room[i].y + u.y * delta };
+  carry.apply();
   store.changed();
-  store.select({ id: 'room', vertex: nextIndex, wall: index });
-  say(`Longueur du mur : ${Math.round(desired)} cm.`);
+  store.select({ id: 'room', wall: index });
+  say(`Longueur intérieure du mur : ${String(Math.round(desired * 10) / 10).replace('.', ',')} cm.`);
 }
 
 // Un contour fermé à l'intérieur de la pièce devient une colonne, sinon il remplace la pièce.
@@ -211,13 +266,4 @@ export function addLight(type) {
   store.changed();
   store.select({ light: light.id });
   say(`${LIGHT_TYPES[type].name} ajoutée.`);
-}
-
-export async function newPlan() {
-  const { state } = store;
-  const empty = !state.room.length && !state.items.length && !state.columns.length && !state.lights.length;
-  if (!empty && !await confirmDialog('Nouveau plan ?', 'Le plan actuel sera remplacé. Tu pourras annuler avec Ctrl+Z tant que la page reste ouverte.', 'Nouveau plan')) return false;
-  store.replace(newState());
-  store.setTool('wall');
-  return true;
 }

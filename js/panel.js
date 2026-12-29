@@ -2,10 +2,14 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, LIGHT_TYPES, FLOORS, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
-  itemHeight, itemElevation, snapOpeningToWall, isOpening,
+  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist,
 } from './model.js';
-import { addObjectAtCenter, duplicateSelected, deleteSelected, makeRectangle, addVertex, removeVertex, addLight } from './actions.js';
-import { openPopover, closePopovers } from './popover.js';
+import {
+  addObjectAtCenter, duplicateSelected, deleteSelected, makeRectangle, addVertex, removeVertex, addLight,
+  moveSelected, moveWallOut, rotateSelected, setWallLength,
+} from './actions.js';
+import { openPopover, closePopovers, closeOrphanPopover } from './popover.js';
+import { toast } from './dialogs.js';
 
 const TYPE_ICONS = {
   furniture: 'box', table: 'table', chair: 'armchair', shelf: 'books', door: 'door', window: 'window', appliance: 'wash-machine',
@@ -105,13 +109,55 @@ export function initPanel({ onSnapshot }) {
       if (n.id !== lockBtnId) n.disabled = locked;
     });
     const b = $(lockBtnId);
-    b.setAttribute('aria-pressed', String(locked));
-    b.querySelector('i').className = `ti ${locked ? 'ti-lock' : 'ti-lock-open'}`;
     const text = lockBtnId === 'roomLockBtn'
       ? (locked ? 'Déverrouiller les murs' : 'Verrouiller les murs')
       : (locked ? 'Déverrouiller' : 'Verrouiller');
+    setLockButton(b, locked, text);
+  }
+  function setLockButton(b, locked, text) {
+    b.setAttribute('aria-pressed', String(locked));
+    b.querySelector('i').className = `ti ${locked ? 'ti-lock' : 'ti-lock-open'}`;
     b.title = text;
     b.setAttribute('aria-label', text);
+  }
+
+  // ── Sélection multiple ──
+  $('multiLockBtn').addEventListener('click', () => store.toggleLock());
+  $('multiDupBtn').addEventListener('click', duplicateSelected);
+  $('multiDelBtn').addEventListener('click', deleteSelected);
+  $('multiOnlyItems').addEventListener('click', () => store.setGroup(store.sel.ids));
+  $('multiOnlyWalls').addEventListener('click', () => store.setGroup([], store.sel.vertices));
+
+  // ── Déplacement précis : une distance, puis une direction ──
+  const MOVES = {
+    left: (d) => moveSelected(-d, 0), right: (d) => moveSelected(d, 0), up: (d) => moveSelected(0, -d), down: (d) => moveSelected(0, d),
+    out: (d) => moveWallOut(d), in: (d) => moveWallOut(-d),
+  };
+  let lastDir = 'right';
+  function preciseMove(dir) {
+    const d = Number($('moveDist').value);
+    if (!(d > 0)) { toast('Saisis une distance positive en centimètres.'); $('moveDist').focus(); return; }
+    lastDir = dir;
+    MOVES[dir](d);
+    syncMove();
+  }
+  const dirButtons = [...document.querySelectorAll('#pop-move [data-dir]')];
+  dirButtons.forEach((b) => b.addEventListener('click', () => preciseMove(b.dataset.dir)));
+  const turn = (sign) => {
+    const deg = Number($('moveAngle').value);
+    if (!(deg > 0)) { toast('Saisis un angle positif en degrés.'); return; }
+    rotateSelected(sign * deg);
+  };
+  document.querySelectorAll('#pop-move [data-turn]').forEach((b) => b.addEventListener('click', () => turn(Number(b.dataset.turn))));
+  $('moveDist').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); preciseMove(lastDir); } });
+  $('moveAngle').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); turn(1); } });
+  function syncMove() {
+    const wall = ui.selected === 'room' && ui.vertex === null;
+    if (!wall && (lastDir === 'in' || lastDir === 'out')) lastDir = 'right';
+    $('moveWall').hidden = !wall;
+    // Tourner n'a pas de sens pour un point ou une lumière seuls.
+    $('moveTurn').hidden = !(ui.group || store.selectedItem || store.selectedColumn);
+    dirButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === lastDir)));
   }
 
   $('lightDupBtn').addEventListener('click', duplicateSelected);
@@ -215,6 +261,10 @@ export function initPanel({ onSnapshot }) {
   $('makeRect').addEventListener('click', () => makeRectangle($('roomWidth').value, $('roomLength').value));
   $('addVertexBtn').addEventListener('click', addVertex);
   $('removeVertexBtn').addEventListener('click', removeVertex);
+  $('wallLength').addEventListener('change', () => {
+    if (ui.selected === 'room') setWallLength(ui.wall % store.state.room.length, Number($('wallLength').value));
+    syncSelection();
+  });
   $('wallHeight').addEventListener('change', () => {
     store.checkpoint();
     store.state.wallHeight = Math.max(100, Number($('wallHeight').value) || 250);
@@ -274,14 +324,33 @@ export function initPanel({ onSnapshot }) {
     $('lightProps').hidden = !l0;
     $('roomPanel').hidden = !showRoom;
     // Le panneau n'existe que pour la sélection : sans elle, le plan prend toute la largeur.
-    $('inspector').hidden = !(has || l0 || showRoom);
+    const group = ui.group;
+    $('multiProps').hidden = !group;
+    if (group) {
+      const count = (n, one, many) => (n ? [`${n} ${n > 1 ? many : one}`] : []);
+      const among = (list) => list.filter((x) => group.ids.includes(x.id));
+      const lights = among(state.lights).length;
+      const targets = [...among(state.items), ...among(state.columns), ...among(state.lights)];
+      const locked = targets.length > 0 && targets.every((x) => x.locked === true);
+      $('multi-title').textContent = `Sélection (${group.ids.length + group.vertices.length})`;
+      $('multi-summary').textContent = [
+        ...count(targets.length - lights, 'élément', 'éléments'), ...count(lights, 'lumière', 'lumières'),
+        ...count(group.vertices.length, 'point de mur', 'points de mur'),
+      ].join(' · ') + (targets.some((x) => x.locked) ? '. Les éléments verrouillés ne bougent pas.' : '.');
+      $('multiFilter').hidden = !(group.ids.length && group.vertices.length);
+      $('multiLockBtn').disabled = !targets.length;
+      $('multiDupBtn').disabled = !targets.length;
+      setLockButton($('multiLockBtn'), locked, locked ? 'Déverrouiller' : 'Verrouiller');
+    }
+    $('inspector').hidden = !(has || l0 || showRoom || group);
+    syncMove();
     $('stage').parentElement.classList.toggle('no-side', $('inspector').hidden);
     $('btn-room').setAttribute('aria-pressed', String(showRoom));
     $('propTypeField').hidden = !it;
     $('propDimensions').hidden = !it;
     $('propPosition').hidden = !it;
     $('propRotation').hidden = !it;
-    $('duplicateBtn').hidden = !it;
+    $('duplicateBtn').hidden = !has;
     $('propCommentField').hidden = false;
     $('columnShapeField').hidden = !(it && it.type === 'column');
     $('doorOptions').hidden = !(it && it.type === 'door');
@@ -298,8 +367,8 @@ export function initPanel({ onSnapshot }) {
       setValue('pType', it.type);
       setValue('pW', Math.round(it.w * 10) / 10);
       setValue('pD', Math.round(it.d * 10) / 10);
-      setValue('pX', Math.round(it.x));
-      setValue('pY', Math.round(it.y));
+      setValue('pX', Math.round(it.x * 10) / 10);
+      setValue('pY', Math.round(it.y * 10) / 10);
       setValue('pRot', Math.round((it.rot || 0) * 10) / 10);
       setValue('pColumnShape', it.shape || 'round');
       setValue('pDoorOpen', it.openPercent || 0);
@@ -312,8 +381,13 @@ export function initPanel({ onSnapshot }) {
     setValue('wallHeight', Math.round(state.wallHeight));
     setValue('floorType', state.floor);
     $('roomCreate').hidden = state.room.length >= 3;
+    $('wallLengthField').hidden = state.room.length < 3 || ui.vertex !== null;
+    if (state.room.length >= 3) {
+      const i = ui.wall % state.room.length;
+      setValue('wallLength', Math.round(dist(state.room[i], state.room[(i + 1) % state.room.length]) * 10) / 10);
+    }
     $('room-summary').textContent = state.room.length >= 3
-      ? `${state.room.length} sommets · glisse un sommet pour le déplacer.`
+      ? `${state.room.length} murs. Les cotes sont prises à l’intérieur de la pièce.`
       : 'Aucune pièce. Dessine un contour avec l’outil Murs, ou crée un rectangle.';
     $('removeVertexBtn').disabled = !(ui.selected === 'room' && ui.vertex !== null && state.room.length > 3);
     $('addVertexBtn').disabled = state.room.length < 3;
@@ -324,8 +398,8 @@ export function initPanel({ onSnapshot }) {
       setValue('pLightName', l.name || '');
       setValue('pLightIntensity', Number(l.intensity) || 0);
       $('pLightEnabled').checked = l.enabled !== false;
-      setValue('pLightX', Math.round(Number(l.x) || 0));
-      setValue('pLightPlanY', Math.round(Number(l.planY) || 0));
+      setValue('pLightX', Math.round((Number(l.x) || 0) * 10) / 10);
+      setValue('pLightPlanY', Math.round((Number(l.planY) || 0) * 10) / 10);
       setValue('pLightHeight', Math.round(Number(l.height) || 0));
       setValue('pLightDistance', Math.round(Number(l.distance) || 700));
       setValue('pLightAngle', Math.round(Number(l.angle) || 50));
@@ -337,6 +411,7 @@ export function initPanel({ onSnapshot }) {
     applyLock('props', 'lockBtn', has && !!(it || col)?.locked);
     applyLock('roomPanel', 'roomLockBtn', state.roomLocked === true);
     applyLock('lightProps', 'lightLockBtn', !!l?.locked);
+    closeOrphanPopover();
     if (!state.roomLocked) {
       $('removeVertexBtn').disabled = !(ui.selected === 'room' && ui.vertex !== null && state.room.length > 3);
       $('addVertexBtn').disabled = state.room.length < 3;
@@ -368,11 +443,11 @@ export function initPanel({ onSnapshot }) {
   function syncLists() {
     const { state } = store;
     const rows = [
-      ...state.items.map((it) => listButton(it.name, `${Math.round(it.w)}×${Math.round(it.d)}`, it.color || OBJECT_TYPES[it.type].color, ui.selected === it.id, () => { closePopovers(); store.setTool('select'); store.select({ id: it.id }); }, it.locked === true)),
-      ...state.columns.map((c) => listButton(c.name, 'contour', c.color || WALL_DEFAULT, ui.selected === c.id, () => { closePopovers(); store.setTool('select'); store.select({ id: c.id }); }, c.locked === true)),
+      ...state.items.map((it) => listButton(it.name, `${Math.round(it.w)}×${Math.round(it.d)}`, it.color || OBJECT_TYPES[it.type].color, store.sel.ids.includes(it.id), () => { closePopovers(); store.setTool('select'); store.select({ id: it.id }); }, it.locked === true)),
+      ...state.columns.map((c) => listButton(c.name, 'contour', c.color || WALL_DEFAULT, store.sel.ids.includes(c.id), () => { closePopovers(); store.setTool('select'); store.select({ id: c.id }); }, c.locked === true)),
     ];
     $('itemList').replaceChildren(...rows);
-    const lights = state.lights.map((l) => listButton(l.name || LIGHT_TYPES[l.type].name, LIGHT_TYPES[l.type].short, l.color || LIGHT_DEFAULT_COLOR, ui.light === l.id, () => { closePopovers(); store.select({ light: l.id }); }, l.locked === true));
+    const lights = state.lights.map((l) => listButton(l.name || LIGHT_TYPES[l.type].name, LIGHT_TYPES[l.type].short, l.color || LIGHT_DEFAULT_COLOR, store.sel.ids.includes(l.id), () => { closePopovers(); store.select({ light: l.id }); }, l.locked === true));
     $('lightList').replaceChildren(...lights);
     $('emptyList').hidden = rows.length + lights.length > 0;
   }

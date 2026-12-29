@@ -13,8 +13,9 @@ import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { store } from './store.js';
 import {
   WALL_THICKNESS, OBJECT_TYPES, isOpening, wallRings, wallMatch, doorSwing, itemHeight, itemElevation,
-  snapOpeningToWall, round5, clamp, bounds, isGlazed,
+  round5, clamp, bounds, isGlazed,
 } from './model.js';
+import { captureSelection } from './selection.js';
 import { floorTexture, grainTexture, FLOOR_LOOK } from './textures3d.js';
 
 const CLICK_PX = 4;
@@ -28,6 +29,7 @@ const rad = (deg) => (deg * Math.PI) / 180;
 function disposeTree(root) {
   root.traverse((o) => {
     o.geometry?.dispose();
+    if (o.isLight) o.dispose(); // libère aussi sa carte d'ombre
     if (o.material) for (const m of (Array.isArray(o.material) ? o.material : [o.material])) m.dispose();
   });
   root.clear();
@@ -35,7 +37,7 @@ function disposeTree(root) {
 
 export function createView3d(container, { onUnavailable } = {}) {
   let renderer; let scene; let camera; let controls; let composer; let gtao; let envTexture;
-  let content; let rig; let selectionHelper; let ceiling = null;
+  let content; let rig; let selectionHelpers = []; let ceiling = null;
   let active = false;
   let stale = true; // le contenu doit être reconstruit à la prochaine activation
   let dirty = false;
@@ -192,7 +194,6 @@ export function createView3d(container, { onUnavailable } = {}) {
     contentPicks = [];
     cutaway = [];
     groups = new Map();
-    selectionHelper = null;
     ceiling = null;
     const H = state.wallHeight;
 
@@ -202,7 +203,8 @@ export function createView3d(container, { onUnavailable } = {}) {
     if (state.room.length >= 3) {
       // Sol
       const look = FLOOR_LOOK[state.floor] || FLOOR_LOOK.parquet;
-      const shape = new THREE.Shape(state.room.map((p) => new THREE.Vector2(p.x, -p.y)));
+      // Jusqu'à la face extérieure des murs : le sol continue sous les portes.
+      const shape = new THREE.Shape(wallRings(state.room).outer.map((p) => new THREE.Vector2(p.x, -p.y)));
       const floorMat = realistic
         ? new THREE.MeshPhysicalMaterial({ map: floorTexture(state.floor), roughness: look.roughness, clearcoat: look.clearcoat, clearcoatRoughness: 0.35 })
         : new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.9 });
@@ -294,12 +296,18 @@ export function createView3d(container, { onUnavailable } = {}) {
       content.add(wallGroup);
       cutaway.push({ group: wallGroup, cx: (a.x + b.x) / 2, cz: (a.y + b.y) / 2, ox: -n.x, oz: -n.y });
 
-      const lerp = (ring, t) => ({ x: ring[i].x + (ring[j].x - ring[i].x) * t, y: ring[i].y + (ring[j].y - ring[i].y) * t });
+      // Coupe du mur à s cm de son premier angle : en onglet aux deux bouts, d'équerre entre les deux.
+      const cut = (s) => {
+        if (s <= 0) return [rings.inner[i], rings.outer[i]];
+        if (s >= len) return [rings.inner[j], rings.outer[j]];
+        const p = { x: a.x + ((b.x - a.x) * s) / len, y: a.y + ((b.y - a.y) * s) / len };
+        return [p, { x: p.x - n.x * WALL_THICKNESS, y: p.y - n.y * WALL_THICKNESS }];
+      };
       const piece = (s0, s1, y0, y1, withBase) => {
         if (s1 - s0 < 1 || y1 - y0 < 1) return;
-        const t0 = s0 / len;
-        const t1 = s1 / len;
-        const q = [lerp(rings.inner, t0), lerp(rings.inner, t1), lerp(rings.outer, t1), lerp(rings.outer, t0)];
+        const [in0, out0] = cut(s0);
+        const [in1, out1] = cut(s1);
+        const q = [in0, in1, out1, out0];
         const geo = new THREE.ExtrudeGeometry(new THREE.Shape(q.map((p) => new THREE.Vector2(p.x, -p.y))), { depth: y1 - y0, bevelEnabled: false });
         const mesh = shadowed(new THREE.Mesh(geo, wallMat));
         mesh.rotation.x = -Math.PI / 2;
@@ -686,6 +694,7 @@ export function createView3d(container, { onUnavailable } = {}) {
       rig.add(lamp);
     }
     rigSignature = signature();
+    updateSelection();
     shadowsDirty = true;
     dirty = true;
   }
@@ -720,20 +729,22 @@ export function createView3d(container, { onUnavailable } = {}) {
     }
     const hit = new THREE.Mesh(new THREE.SphereGeometry(16, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
     g.add(hit);
-    contentPicks.push(g);
+    rigPicks.push(g);
     return g;
   }
 
   // ── Sélection ──
   function updateSelection() {
-    if (selectionHelper) { scene.remove(selectionHelper); selectionHelper.geometry.dispose(); selectionHelper.material.dispose(); selectionHelper = null; }
-    const { ui } = store;
-    const target = groups.get(ui.selected) || (ui.light ? rig.children.find((o) => o.userData.pickLight === ui.light) : null);
-    if (target) {
-      selectionHelper = new THREE.BoxHelper(target, new THREE.Color(cssVar('--accent', '#C0392B')));
-      selectionHelper.material.depthTest = false;
-      selectionHelper.renderOrder = 30;
-      scene.add(selectionHelper);
+    for (const h of selectionHelpers) { scene.remove(h); h.geometry.dispose(); h.material.dispose(); }
+    selectionHelpers = [];
+    for (const id of store.sel.ids) {
+      const target = groups.get(id) || rig.children.find((o) => o.userData.pickLight === id);
+      if (!target) continue;
+      const helper = new THREE.BoxHelper(target, new THREE.Color(cssVar('--accent', '#C0392B')));
+      helper.material.depthTest = false;
+      helper.renderOrder = 30;
+      scene.add(helper);
+      selectionHelpers.push(helper);
     }
     dirty = true;
   }
@@ -796,32 +807,29 @@ export function createView3d(container, { onUnavailable } = {}) {
       const hit = pickAt(e);
       if (!hit) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
       e.stopImmediatePropagation();
-      const { state } = store;
       const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
       const start = new THREE.Vector3();
       raycaster.ray.intersectPlane(plane, start);
-      if (hit.light) {
-        const l = state.lights.find((x) => x.id === hit.light);
-        store.setTool('select');
-        store.select({ light: hit.light });
-        if (!l) return;
-        if (store.isLocked(hit.light)) return;
-        drag = { kind: 'light', id: hit.light, plane, start, ox: l.x, oy: l.planY, px: e.clientX, py: e.clientY, moved: false };
-        return;
-      }
       store.setTool('select');
-      store.select({ id: hit.id });
-      const it = state.items.find((x) => x.id === hit.id);
-      const col = state.columns.find((x) => x.id === hit.id);
-      if (store.isLocked(hit.id)) return;
-      drag = {
-        kind: it ? 'item' : 'column', id: hit.id, plane, start, ox: it?.x, oy: it?.y,
-        original: col?.points.map((p) => ({ ...p })), px: e.clientX, py: e.clientY, moved: false,
-      };
+      const id = hit.id || hit.light;
+      const single = () => store.select(hit.light ? { light: id } : { id });
+      const { sel } = store;
+      const included = sel.ids.includes(id);
+      let onClick = null;
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        if (included) onClick = () => store.setGroup(sel.ids.filter((x) => x !== id), sel.vertices);
+        else store.setGroup([...sel.ids, id], sel.vertices);
+      } else if (store.ui.group && included) onClick = single;
+      else single();
+      const cap = captureSelection();
+      if (!cap.count && !onClick) return;
+      drag = { cap, onClick, plane, start, px: e.clientX, py: e.clientY, moved: false };
     }, { capture: true });
 
     window.addEventListener('pointermove', (e) => {
       if (!drag) return;
+      const { cap } = drag;
+      if (cap.state !== store.state || !cap.count) return; // annulé en cours de route, ou verrouillé
       if (!drag.moved && Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < CLICK_PX) return;
       if (!drag.moved) { store.checkpoint(); drag.moved = true; controls.enabled = false; }
       setRay(e);
@@ -829,32 +837,29 @@ export function createView3d(container, { onUnavailable } = {}) {
       if (!raycaster.ray.intersectPlane(drag.plane, p)) return;
       const dx = p.x - drag.start.x;
       const dz = p.z - drag.start.z;
-      const { state } = store;
-      if (drag.kind === 'item') {
-        const it = state.items.find((x) => x.id === drag.id);
-        if (!it) return;
-        it.x = round5(drag.ox + dx);
-        it.y = round5(drag.oy + dz);
-        if (isOpening(it)) snapOpeningToWall(it, state.room);
-        else { const g = groups.get(it.id); if (g) { g.position.x = it.x + it.w / 2; g.position.z = it.y + it.d / 2; } }
-      } else if (drag.kind === 'column') {
-        const col = state.columns.find((x) => x.id === drag.id);
-        if (!col) return;
-        col.points = drag.original.map((q) => ({ x: q.x + round5(dx), y: q.y + round5(dz) }));
-      } else {
-        const l = state.lights.find((x) => x.id === drag.id);
-        if (!l) return;
-        l.x = round5(drag.ox + dx);
-        l.planY = round5(drag.oy + dz);
+      cap.move(round5(cap.origin.x + dx) - cap.origin.x, round5(cap.origin.y + dz) - cap.origin.y);
+      if (isFastMove()) {
+        for (const it of cap.items) {
+          const g = groups.get(it.id);
+          if (g) { g.position.x = it.x + it.w / 2; g.position.z = it.y + it.d / 2; }
+        }
       }
       store.changed();
     });
 
-    window.addEventListener('pointerup', (e) => {
-      if (drag) { controls.enabled = true; drag = null; }
+    const end = (e) => {
+      if (drag) {
+        const finished = drag;
+        controls.enabled = true;
+        drag = null;
+        if (finished.moved) store.changed();
+        else if (e.type === 'pointerup') finished.onClick?.();
+      }
       if (emptyDown && Math.hypot(e.clientX - emptyDown.x, e.clientY - emptyDown.y) < CLICK_PX) store.clearSelection();
       emptyDown = null;
-    });
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   }
 
   // ── Synchronisation avec le plan ──
@@ -867,16 +872,15 @@ export function createView3d(container, { onUnavailable } = {}) {
   function refresh() {
     if (!init()) return;
     resize();
-    if (store.render.mode !== 'realistic' && composer) { /* le compositeur reste en mémoire pour un retour rapide */ }
     build();
     buildRig();
     if (!framed) frame();
     stale = false;
   }
 
-  // Un objet ordinaire déplacé en 3D : seul le groupe bouge, rien n'est reconstruit.
+  // Objets ordinaires déplacés en 3D : seuls leurs groupes bougent, rien n'est reconstruit.
   function isFastMove() {
-    return drag?.moved && drag.kind === 'item' && !isOpening(store.state.items.find((i) => i.id === drag.id) || {});
+    return drag?.moved && drag.cap.items.length === drag.cap.count && drag.cap.items.every((it) => !isOpening(it) && it.type !== 'desklamp');
   }
 
   store.subscribe((kind) => {

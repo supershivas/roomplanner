@@ -10,8 +10,9 @@
   <link rel="icon" href="favicon.ico" sizes="48x48">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Playfair+Display:wght@700&display=swap">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+  <!-- Styles des CDN chargés sans bloquer l'affichage : l'écran de chargement apparaît tout de suite -->
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Playfair+Display:wght@700&display=swap">
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
   <link rel="stylesheet" href="mobile.css">
   <link rel="stylesheet" href="css/roomplanner.css">
   <script type="importmap">
@@ -19,16 +20,34 @@
   </script>
 </head>
 <body>
+  <div class="loading" id="loading" role="status">
+    <p class="loading__name">Roomplanner</p>
+    <div class="loading__bar" id="loading-bar"></div>
+    <p id="loading-text">Chargement…</p>
+  </div>
+  <script>
+    // Avant tout module : si l'un d'eux ne se charge pas, l'écran de chargement le dit.
+    window.loadingFailed = function () {
+      if (!document.getElementById('loading')) return;
+      document.getElementById('loading-bar').hidden = true;
+      document.getElementById('loading-text').textContent = 'Le chargement a échoué. Vérifie la connexion, puis recharge la page.';
+    };
+    window.addEventListener('error', window.loadingFailed);
+    window.addEventListener('unhandledrejection', window.loadingFailed);
+    window.loadingTimer = setTimeout(window.loadingFailed, 20000);
+  </script>
   <header class="topbar safe-top">
     <a class="brand" id="brand" href="./">Roomplanner</a>
     <nav class="menubar" aria-label="Menu principal">
       <div class="menubar__item">
         <button type="button" class="menubar__trigger" id="menu-file-trigger" aria-haspopup="true" aria-expanded="false">Fichier</button>
         <div class="menubar__dropdown" id="menu-file-dropdown" hidden role="menu">
-          <button type="button" class="menubar__action" id="menu-new" role="menuitem">Nouveau plan</button>
+          <button type="button" class="menubar__action" id="menu-new" role="menuitem">Nouvel onglet</button>
+          <button type="button" class="menubar__action" id="menu-duplicate-tab" role="menuitem">Dupliquer l’onglet</button>
           <hr class="menubar__separator">
-          <button type="button" class="menubar__action" id="menu-open" role="menuitem">Ouvrir un plan (JSON)<kbd>Ctrl+O</kbd></button>
+          <button type="button" class="menubar__action" id="menu-open" role="menuitem">Ouvrir un plan ou des projets (JSON)<kbd>Ctrl+O</kbd></button>
           <button type="button" class="menubar__action" id="menu-save" role="menuitem">Enregistrer le plan (JSON)<kbd>Ctrl+S</kbd></button>
+          <button type="button" class="menubar__action" id="menu-save-project" role="menuitem">Enregistrer le projet (JSON)</button>
           <button type="button" class="menubar__action" id="menu-example" role="menuitem">Ouvrir le plan d’exemple</button>
           <input type="file" id="open-input" accept=".json,application/json" hidden>
           <hr class="menubar__separator">
@@ -42,11 +61,14 @@
           <button type="button" class="menubar__action" id="menu-undo" role="menuitem">Annuler<kbd>Ctrl+Z</kbd></button>
           <button type="button" class="menubar__action" id="menu-redo" role="menuitem">Rétablir<kbd>Ctrl+Y</kbd></button>
           <hr class="menubar__separator">
-          <button type="button" class="menubar__action" id="menu-duplicate" role="menuitem">Dupliquer l’élément<kbd>Ctrl+D</kbd></button>
-          <button type="button" class="menubar__action" id="menu-delete" role="menuitem">Supprimer l’élément<kbd>Suppr</kbd></button>
+          <button type="button" class="menubar__action" id="menu-duplicate" role="menuitem">Dupliquer la sélection<kbd>Ctrl+D</kbd></button>
+          <button type="button" class="menubar__action" id="menu-delete" role="menuitem">Supprimer la sélection<kbd>Suppr</kbd></button>
+          <hr class="menubar__separator">
+          <button type="button" class="menubar__action" id="menu-select-all" role="menuitem">Tout sélectionner<kbd>Ctrl+A</kbd></button>
+          <button type="button" class="menubar__action" id="menu-move" role="menuitem">Déplacement précis<kbd>D</kbd></button>
         </div>
       </div>
-      <div class="menubar__item">
+      <div class="menubar__item menubar__item--help">
         <button type="button" class="menubar__trigger" id="menu-help-trigger" aria-haspopup="true" aria-expanded="false">Aide</button>
         <div class="menubar__dropdown" id="menu-help-dropdown" hidden role="menu">
           <button type="button" class="menubar__action" id="menu-shortcuts" role="menuitem">Raccourcis clavier</button>
@@ -60,6 +82,14 @@
     </div>
   </header>
 
+  <div class="planbar">
+    <button type="button" class="tool project-btn" id="project-btn" data-pop="pop-projects" aria-haspopup="true" aria-expanded="false" title="Projets"><i class="ti ti-folder"></i><b id="project-name"></b><i class="ti ti-chevron-down"></i></button>
+    <span class="toolbar__sep" aria-hidden="true"></span>
+    <div class="ptabs" id="plan-tabs" role="tablist" aria-label="Pièces et variantes du projet"></div>
+    <button type="button" class="icon-btn" id="tab-add" data-pop="pop-newtab" aria-haspopup="true" aria-expanded="false" title="Ajouter un onglet" aria-label="Ajouter un onglet"><i class="ti ti-plus"></i></button>
+    <button type="button" class="icon-btn" id="tab-menu" data-pop="pop-tab" aria-haspopup="true" aria-expanded="false" title="Options de l’onglet" aria-label="Options de l’onglet"><i class="ti ti-dots"></i></button>
+  </div>
+
   <div class="toolbar" role="toolbar" aria-label="Vues et outils">
     <div class="tabs" id="tabs" role="tablist" aria-label="Vues">
       <button type="button" class="tab" role="tab" id="tab-plan" data-view="plan" aria-selected="true"><i class="ti ti-layout-board"></i><span>Plan</span></button>
@@ -68,6 +98,7 @@
     <span class="toolbar__sep" aria-hidden="true"></span>
     <div class="tools" id="tools" role="group" aria-label="Outils du plan">
       <button type="button" class="tool" data-tool="select" aria-pressed="true" title="Sélection (V)"><i class="ti ti-pointer"></i><span>Sélection</span></button>
+      <button type="button" class="tool" data-tool="marquee" aria-pressed="false" title="Sélection multiple (S)"><i class="ti ti-select-all"></i><span>Multiple</span></button>
       <button type="button" class="tool" data-tool="wall" aria-pressed="false" title="Dessiner les murs (W)"><i class="ti ti-wall"></i><span>Murs</span></button>
       <button type="button" class="tool" data-tool="object" aria-pressed="false" title="Poser un objet au clic (O)"><i class="ti ti-square-plus"></i><span>Objet</span></button>
       <button type="button" class="tool" data-tool="measure" aria-pressed="false" title="Mesurer (M)"><i class="ti ti-ruler-measure"></i><span>Mesure</span></button>
@@ -114,10 +145,28 @@
     </section>
 
     <aside class="side" id="inspector" aria-label="Propriétés de la sélection" hidden>
+      <!-- Sélection multiple -->
+      <section class="ins" id="multiProps" hidden>
+        <header class="ins__head">
+          <div class="ins__title"><span id="multi-title"></span></div>
+          <button type="button" class="icon-btn move-btn" data-pop="pop-move" aria-haspopup="true" aria-expanded="false" aria-label="Déplacement précis" title="Déplacement précis (D)"><i class="ti ti-arrows-move"></i></button>
+          <button type="button" class="icon-btn lock-btn" id="multiLockBtn" aria-label="Verrouiller" title="Verrouiller"><i class="ti ti-lock-open"></i></button>
+          <button type="button" class="icon-btn" id="multiDupBtn" aria-label="Dupliquer" title="Dupliquer"><i class="ti ti-copy"></i></button>
+          <button type="button" class="icon-btn icon-btn--danger" id="multiDelBtn" aria-label="Supprimer" title="Supprimer"><i class="ti ti-trash"></i></button>
+        </header>
+        <p class="hint" id="multi-summary"></p>
+        <div class="grid2" id="multiFilter">
+          <button type="button" class="btn" id="multiOnlyItems">Sans les murs</button>
+          <button type="button" class="btn" id="multiOnlyWalls">Murs seulement</button>
+        </div>
+        <p class="hint">Glisse un élément pour déplacer l’ensemble, ou la poignée du cadre pour le tourner. Maj + clic ajoute ou retire un élément, un point ou un mur.</p>
+      </section>
+
       <!-- Objet ou colonne -->
       <section class="ins" id="props" hidden>
         <header class="ins__head">
           <div class="ins__title"><span id="p-type-label"></span></div>
+          <button type="button" class="icon-btn move-btn" data-pop="pop-move" aria-haspopup="true" aria-expanded="false" aria-label="Déplacement précis" title="Déplacement précis (D)"><i class="ti ti-arrows-move"></i></button>
           <button type="button" class="icon-btn lock-btn" id="lockBtn" aria-label="Verrouiller" title="Verrouiller"><i class="ti ti-lock-open"></i></button>
           <button type="button" class="icon-btn" id="duplicateBtn" aria-label="Dupliquer" title="Dupliquer"><i class="ti ti-copy"></i></button>
           <button type="button" class="icon-btn icon-btn--danger" id="deleteBtn" aria-label="Supprimer" title="Supprimer"><i class="ti ti-trash"></i></button>
@@ -159,6 +208,7 @@
       <section class="ins" id="lightProps" hidden>
         <header class="ins__head">
           <div class="ins__title"><span id="light-type-label"></span></div>
+          <button type="button" class="icon-btn move-btn" data-pop="pop-move" aria-haspopup="true" aria-expanded="false" aria-label="Déplacement précis" title="Déplacement précis (D)"><i class="ti ti-arrows-move"></i></button>
           <button type="button" class="icon-btn lock-btn" id="lightLockBtn" aria-label="Verrouiller" title="Verrouiller"><i class="ti ti-lock-open"></i></button>
           <button type="button" class="icon-btn" id="lightDupBtn" aria-label="Dupliquer" title="Dupliquer"><i class="ti ti-copy"></i></button>
           <button type="button" class="icon-btn icon-btn--danger" id="deleteLightBtn" aria-label="Supprimer" title="Supprimer"><i class="ti ti-trash"></i></button>
@@ -186,16 +236,18 @@
       <section class="ins" id="roomPanel" hidden>
         <header class="ins__head">
           <div class="ins__title"><span>Pièce et murs</span></div>
+          <button type="button" class="icon-btn move-btn" data-pop="pop-move" aria-haspopup="true" aria-expanded="false" aria-label="Déplacement précis" title="Déplacement précis (D)"><i class="ti ti-arrows-move"></i></button>
           <button type="button" class="icon-btn lock-btn" id="roomLockBtn" aria-label="Verrouiller les murs" title="Verrouiller les murs"><i class="ti ti-lock-open"></i></button>
         </header>
         <p class="hint" id="room-summary"></p>
         <div id="roomCreate">
           <div class="grid2">
-            <label class="stack"><span>Largeur (cm)</span><input type="number" id="roomWidth" min="50" value="500"></label>
-            <label class="stack"><span>Longueur (cm)</span><input type="number" id="roomLength" min="50" value="400"></label>
+            <label class="stack"><span>Largeur intérieure</span><input type="number" id="roomWidth" min="50" value="500"></label>
+            <label class="stack"><span>Longueur intérieure</span><input type="number" id="roomLength" min="50" value="400"></label>
           </div>
           <button type="button" class="btn btn-wide" id="makeRect"><i class="ti ti-square"></i> Créer une pièce rectangulaire</button>
         </div>
+        <label class="stack" id="wallLengthField"><span>Longueur intérieure du mur (cm)</span><input type="number" id="wallLength" min="1" step="0.1"></label>
         <div class="grid2">
           <label class="stack"><span>Hauteur plafond</span><input type="number" id="wallHeight" min="100" step="5"></label>
           <label class="stack"><span>Sol (rendu réaliste)</span><select id="floorType"></select></label>
@@ -205,7 +257,7 @@
           <button type="button" class="btn" id="addVertexBtn"><i class="ti ti-plus"></i> Point</button>
           <button type="button" class="btn btn-danger" id="removeVertexBtn"><i class="ti ti-minus"></i> Point</button>
         </div>
-        <p class="hint">Sélectionne un mur puis « + Point » pour le couper en deux. Double-clic sur un mur : saisir sa longueur.</p>
+        <p class="hint">Sélectionne un mur puis « + Point » pour le couper en deux. Glisse un mur pour le déplacer ; Maj + clic pour en prendre plusieurs.</p>
       </section>
     </aside>
   </main>
@@ -244,6 +296,47 @@
     </div>
     <p class="hint" id="standard-hint">Le mode Éditeur reste rapide et lisible. Passe en Réaliste pour voir la lumière du jour, les ombres et vos sources lumineuses.</p>
   </div>
+  <div class="pop pop--list" id="pop-projects" hidden>
+    <h3>Projets</h3>
+    <ul class="list" id="project-list"></ul>
+    <hr class="menubar__separator">
+    <button type="button" class="menubar__action pop-action" id="project-new"><span><i class="ti ti-folder-plus" aria-hidden="true"></i> Nouveau projet</span></button>
+    <button type="button" class="menubar__action pop-action" id="project-rename"><span><i class="ti ti-pencil" aria-hidden="true"></i> Renommer ce projet</span></button>
+    <button type="button" class="menubar__action pop-action" id="project-delete"><span><i class="ti ti-trash" aria-hidden="true"></i> Supprimer ce projet</span></button>
+  </div>
+  <div class="pop pop--menu" id="pop-newtab" hidden>
+    <button type="button" class="menubar__action pop-action" id="tab-new"><span><i class="ti ti-square-plus" aria-hidden="true"></i> Pièce vide</span></button>
+    <button type="button" class="menubar__action pop-action" id="tab-duplicate"><span><i class="ti ti-copy" aria-hidden="true"></i> Copie de l’onglet actuel</span></button>
+  </div>
+  <div class="pop pop--menu" id="pop-tab" hidden>
+    <button type="button" class="menubar__action pop-action" id="tab-rename"><span><i class="ti ti-pencil" aria-hidden="true"></i> Renommer l’onglet</span></button>
+    <button type="button" class="menubar__action pop-action" id="tab-duplicate-2"><span><i class="ti ti-copy" aria-hidden="true"></i> Dupliquer l’onglet</span></button>
+    <button type="button" class="menubar__action pop-action" id="tab-left"><span><i class="ti ti-arrow-left" aria-hidden="true"></i> Déplacer vers la gauche</span></button>
+    <button type="button" class="menubar__action pop-action" id="tab-right"><span><i class="ti ti-arrow-right" aria-hidden="true"></i> Déplacer vers la droite</span></button>
+    <button type="button" class="menubar__action pop-action" id="tab-delete"><span><i class="ti ti-trash" aria-hidden="true"></i> Supprimer l’onglet</span></button>
+  </div>
+  <div class="pop pop--move" id="pop-move" hidden>
+    <h3>Déplacement précis</h3>
+    <label class="stack"><span>Distance (cm)</span><input type="number" id="moveDist" min="0" step="0.1" value="10"></label>
+    <div class="pad" role="group" aria-label="Direction">
+      <button type="button" class="btn btn-sq" data-dir="left" aria-label="Vers la gauche" title="Vers la gauche"><i class="ti ti-arrow-left"></i></button>
+      <button type="button" class="btn btn-sq" data-dir="up" aria-label="Vers le haut" title="Vers le haut"><i class="ti ti-arrow-up"></i></button>
+      <button type="button" class="btn btn-sq" data-dir="down" aria-label="Vers le bas" title="Vers le bas"><i class="ti ti-arrow-down"></i></button>
+      <button type="button" class="btn btn-sq" data-dir="right" aria-label="Vers la droite" title="Vers la droite"><i class="ti ti-arrow-right"></i></button>
+    </div>
+    <div class="grid2" id="moveWall">
+      <button type="button" class="btn" data-dir="out">Vers l’extérieur</button>
+      <button type="button" class="btn" data-dir="in">Vers l’intérieur</button>
+    </div>
+    <div id="moveTurn">
+      <label class="stack"><span>Angle (°)</span><input type="number" id="moveAngle" min="0" step="0.1" value="90"></label>
+      <div class="grid2">
+        <button type="button" class="btn btn-sq" data-turn="-1" aria-label="Tourner vers la gauche" title="Tourner vers la gauche"><i class="ti ti-rotate-2"></i></button>
+        <button type="button" class="btn btn-sq" data-turn="1" aria-label="Tourner vers la droite" title="Tourner vers la droite"><i class="ti ti-rotate-clockwise-2"></i></button>
+      </div>
+    </div>
+    <p class="hint" id="moveHint">Entrée dans « Distance » répète la dernière direction.</p>
+  </div>
   <div class="pop pop--palette" id="pop-palette" hidden>
     <div class="palette" id="paletteHolder" role="group" aria-label="Couleurs"></div>
   </div>
@@ -251,9 +344,11 @@
   <dialog id="shortcuts" class="modal">
     <div class="modal-head"><h2>Raccourcis clavier</h2><button class="icon-btn" data-close type="button" aria-label="Fermer"><i class="ti ti-x"></i></button></div>
     <ul class="shortcuts">
-      <li><kbd>V</kbd> sélection · <kbd>W</kbd> murs · <kbd>O</kbd> poser un objet · <kbd>M</kbd> mesure</li>
+      <li><kbd>V</kbd> sélection · <kbd>S</kbd> sélection multiple · <kbd>W</kbd> murs · <kbd>O</kbd> poser un objet · <kbd>M</kbd> mesure</li>
       <li><kbd>Suppr</kbd> supprimer · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliquer · <kbd>Échap</kbd> quitter l’outil</li>
       <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> annuler / rétablir · flèches : déplacer de 1 cm (<kbd>Maj</kbd> : 10 cm)</li>
+      <li><kbd>Maj</kbd> + clic : ajouter ou retirer de la sélection · <kbd>Maj</kbd> + glisser le fond : rectangle de sélection · <kbd>Ctrl</kbd>+<kbd>A</kbd> tout sélectionner</li>
+      <li><kbd>D</kbd> déplacement précis (distance au cm près) · double-clic sur un mur : saisir sa longueur intérieure</li>
       <li>Murs : <kbd>Entrée</kbd> ou double-clic pour terminer, <kbd>Retour arrière</kbd> pour retirer le dernier point, <kbd>Maj</kbd> pour aligner</li>
       <li>Plan : molette pour zoomer, glisser le fond pour se déplacer (ou <kbd>Espace</kbd> + glisser)</li>
       <li>3D : glisser un objet pour le déplacer, glisser le fond pour tourner, molette pour zoomer</li>
@@ -264,8 +359,8 @@
     <div class="modal-head"><h2>Réglages</h2><button class="icon-btn" data-close type="button" aria-label="Fermer"><i class="ti ti-x"></i></button></div>
     <section class="block-s">
       <h3>Données</h3>
-      <p class="hint">Le plan est enregistré automatiquement dans ce navigateur. Exporte-le pour le retrouver ailleurs.</p>
-      <button class="btn" id="s-import" type="button"><i class="ti ti-upload"></i> Importer un plan (JSON)</button>
+      <p class="hint">Tes projets sont enregistrés automatiquement dans ce navigateur. L’export les contient tous ; à l’import, ils s’ajoutent aux projets présents.</p>
+      <button class="btn" id="s-import" type="button"><i class="ti ti-upload"></i> Importer (JSON)</button>
     </section>
     <section class="block-s bottom">
       <div class="version" id="s-version">v…</div>
@@ -294,6 +389,6 @@
 
   <div id="toast" class="toast" popover="manual" role="status"></div>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js" onerror="loadingFailed()"></script>
 </body>
 </html>

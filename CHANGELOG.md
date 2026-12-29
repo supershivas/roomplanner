@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.6.0 — 2026-12-29
+- Projets et onglets : plusieurs pièces ou variantes par projet, à dupliquer, renommer, ranger ; tout s'exporte et se réimporte en JSON
+- Les cotes des murs, la surface et les longueurs saisies sont des mesures intérieures
+- Sélection multiple (Maj + clic, rectangle, outil « Multiple ») : meubles, points et murs se déplacent et tournent ensemble
+- Déplacement précis : une distance en cm et une direction, pour un meuble, un mur ou toute une sélection
+- Corrige les silhouettes qui restaient en 3D après une rotation
+- Un mur se glisse directement ; portes et fenêtres suivent leur mur ; changer une longueur garde les angles de la pièce
+- Corrige l'export SVG, les lumières parfois impossibles à sélectionner en 3D, le double-clic sur un mur et les fenêtres et l'en-tête coupés sur mobile
+- Écran de chargement ; les modifications de dernière seconde sont enregistrées à la fermeture
+
 ## 1.5.0 — 2026-10-26
 - Le panneau de droite n'affiche plus que les propriétés de la sélection (objet, colonne, lumière ou pièce) ; sans sélection, le plan prend toute la largeur
 - Barre d'outils : « Ajouter » (catalogue avec icônes), « Pièce » et « Éléments » (liste) ; réglages du rendu dans la vue 3D ; menu Aide avec les raccourcis

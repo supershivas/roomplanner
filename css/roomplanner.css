@@ -49,6 +49,17 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 h1, h2, h3, p { margin: 0; }
 b { font-weight: 600; }
 
+/* ── Écran de chargement ─────────────────────────────────────────────────── */
+.loading {
+  position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  padding: 24px; text-align: center; background: var(--bg); color: var(--muted); font-size: 0.875rem;
+}
+.loading__name { font: 700 1.75rem var(--font-title); color: var(--fg); }
+.loading__bar { position: relative; width: 180px; height: 3px; overflow: hidden; border-radius: 3px; background: var(--border); }
+.loading__bar::after { content: ''; position: absolute; inset: 0 60% 0 0; border-radius: inherit; background: var(--accent); animation: loading 1.2s ease-in-out infinite alternate; }
+@keyframes loading { to { transform: translateX(150%); } }
+@media (prefers-reduced-motion: reduce) { .loading__bar::after { animation: none; } }
+
 /* ── En-tête ─────────────────────────────────────────────────────────────── */
 .topbar {
   display: flex; align-items: center; gap: 8px; min-height: var(--header-h); padding: 0 12px;
@@ -87,6 +98,20 @@ b { font-weight: 600; }
 .menubar__action kbd { font: 400 0.75rem var(--font-mono); color: var(--muted); }
 .menubar__action:disabled { color: var(--muted); cursor: not-allowed; }
 .menubar__separator { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+/* ── Projet et onglets ───────────────────────────────────────────────────── */
+.planbar { display: flex; align-items: center; gap: 4px; padding: 2px 12px; border-bottom: 1px solid var(--border); }
+.project-btn { flex: none; max-width: 40vw; color: var(--fg); }
+.project-btn b { overflow: hidden; text-overflow: ellipsis; }
+.project-btn .ti-chevron-down { font-size: 0.9rem; color: var(--muted); }
+.ptabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ptabs::-webkit-scrollbar { display: none; }
+.ptab {
+  flex: none; max-width: 220px; min-height: 44px; min-width: 44px; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 0.875rem;
+}
+.ptab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--fg); font-weight: 600; }
+.ptab:focus-visible { outline-offset: -2px; }
 
 /* ── Barre de vues et d'outils ───────────────────────────────────────────── */
 .toolbar {
@@ -253,6 +278,9 @@ dialog.modal[open] { display: flex; flex-direction: column; gap: 16px; }
 .dim-sel .dim-line { stroke: var(--accent); }
 .dim-sel .dim-txt { fill: var(--accent); }
 .rot-link { stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.group-box { fill: none; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.marquee { fill: var(--accent); fill-opacity: 0.08; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.touch-target { fill: transparent; stroke: none; }
 .rot-dot { fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: grab; vector-effect: non-scaling-stroke; }
 .light-body { fill: #fff8e0; stroke: #b7791f; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: grab; }
 .light-body.off { fill: #e8e8e8; stroke: #999; }
@@ -267,7 +295,7 @@ dialog.modal[open] { display: flex; flex-direction: column; gap: 16px; }
 .lock-line { fill: none; stroke: var(--plan-stroke); stroke-width: 1.8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .lock-badge { pointer-events: none; }
 .item[data-locked="true"], .item.locked { cursor: default; }
-.drawing.tool-wall, .drawing.tool-measure, .drawing.tool-object { cursor: crosshair; }
+.drawing.tool-marquee, .drawing.tool-wall, .drawing.tool-measure, .drawing.tool-object { cursor: crosshair; }
 .drawing.panning { cursor: grabbing; }
 
 /* ── Bureau : l'app est conçue pour un grand écran, mais reste utilisable en étroit ── */
@@ -275,11 +303,19 @@ dialog.modal[open] { display: flex; flex-direction: column; gap: 16px; }
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) minmax(0, 45%); }
   .side { border-left: 0; border-top: 1px solid var(--border); }
   .tab span, .tool span { display: none; }
+  .planbar { padding: 2px 4px; }
   .menubar__dropdown { min-width: 240px; }
 }
 @media (max-width: 520px) {
-  .brand { font-size: 1.2rem; }
-  .menubar__trigger { padding: 0 8px; }
+  /* 375 px : nom, deux menus et trois icônes ; les raccourcis clavier (Aide) n'y servent pas */
+  .topbar { position: relative; gap: 0; padding: 0 4px; }
+  .brand { font-size: 1.1rem; letter-spacing: 0; }
+  .menubar { gap: 0; }
+  .menubar__trigger { min-width: 44px; padding: 0 4px; }
+  .menubar__item { position: static; }
+  .menubar__item--help { display: none; }
+  .menubar__dropdown { left: 8px; right: 8px; }
+  .topbar__right { gap: 0; }
 }
 @media (hover: hover) {
   .brand:hover { opacity: 0.8; }
@@ -287,6 +323,7 @@ dialog.modal[open] { display: flex; flex-direction: column; gap: 16px; }
   .menubar__trigger:hover { background: var(--hover); }
   .menubar__action:hover:not(:disabled) { background: var(--hover); }
   .tab:hover, .tool:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+  .ptab:hover { color: var(--fg); background: var(--hover); }
   .btn:hover { background: var(--panel-hover); }
   .btn-primary:hover { background: var(--accent-hover); }
   .segmented button:hover { color: var(--fg); }
@@ -327,6 +364,14 @@ dialog.modal[open] { display: flex; flex-direction: column; gap: 16px; }
 .pop h3:not(:first-child) { margin-top: 14px; }
 .pop--palette { width: 300px; }
 .pop--list { width: 320px; }
+.pop--menu { width: 260px; padding: 4px; }
+.pop--move { width: 264px; }
+.pop-action { width: 100%; }
+.pop-action .ti { margin-right: 8px; color: var(--icon); font-size: 1.15rem; vertical-align: -0.15em; }
+.pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+.pop--move .btn { padding: 0 4px; font-size: 0.85rem; }
+.pop--move [aria-pressed="true"] { border-color: var(--accent); }
+#moveTurn { margin-top: 12px; }
 .catalog { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .catalog__btn {
   min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 4px;

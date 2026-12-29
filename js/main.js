@@ -6,9 +6,11 @@ import { createPlan2d } from './plan2d.js';
 import { createView3d } from './view3d.js';
 import { initPanel } from './panel.js';
 import { initDialogs, closeAllDialogs, toast, say } from './dialogs.js';
-import { initPopovers, closePopovers } from './popover.js';
+import { initPopovers, closePopovers, openPopover } from './popover.js';
+import { initTabs } from './tabs.js';
+import * as workspace from './workspace.js';
 import * as actions from './actions.js';
-import { projectForExport, validateProject } from './model.js';
+import { projectForExport, validateProject, bounds } from './model.js';
 import { startUpdateCheck, loadChangelog, loadVersion, downloadJSON } from './app-update.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,21 +33,36 @@ function downloadBlob(blob, name) {
 }
 const stamp = () => new Date().toISOString().slice(0, 10).replaceAll('-', '');
 
+const slug = (name) => name.normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'plan';
+
+// Réglages : tous les projets. Menu Fichier : le plan ou le projet affiché.
 async function exportData() {
-  const version = await loadVersion();
-  downloadJSON({ appVersion: version, ...projectForExport(store.state, store.render) }, `roomplanner-${stamp()}.json`);
+  downloadJSON({ appVersion: await loadVersion(), ...workspace.exportProjects() }, `roomplanner-${stamp()}.json`);
+}
+async function exportProject() {
+  const { project } = store;
+  downloadJSON({ appVersion: await loadVersion(), ...workspace.exportProjects([project]) }, `roomplanner-${slug(project.name)}-${stamp()}.json`);
+}
+async function exportPlan() {
+  const { name } = store.tab;
+  downloadJSON({ appVersion: await loadVersion(), ...projectForExport(store.state, store.render, name) }, `roomplanner-${slug(name)}-${stamp()}.json`);
 }
 
-async function importText(text, successMessage) {
+async function importText(text, { name, message } = {}) {
   try {
-    const { state, render } = validateProject(JSON.parse(text));
-    store.replace(state, render);
+    const data = JSON.parse(text);
+    if (Array.isArray(data?.projects)) {
+      const n = workspace.importProjects(data);
+      if (data.render) store.setRender(validateProject({ room: [], items: [], render: data.render }).render ?? {});
+      toast(n > 1 ? `${n} projets importés.` : 'Projet importé.');
+      return;
+    }
+    const { state, render } = validateProject(data);
+    workspace.openPlan(state, render, String(data.name || name || ''));
     store.setTool('select');
-    plan.fit();
-    view3d.resetView();
-    toast(successMessage || `Plan importé : ${state.room.length} sommets, ${state.items.length} objet(s).`);
+    toast(message || `Plan ouvert dans l’onglet « ${store.tab.name} ».`);
   } catch (err) {
-    toast(`Import impossible : ${err.message || 'fichier invalide'}`);
+    toast(`Import impossible : ${err instanceof SyntaxError ? 'ce fichier n’est pas un JSON valide' : err.message || 'fichier invalide'}`);
   }
 }
 
@@ -57,7 +74,7 @@ async function openExample() {
   try {
     const res = await fetch('exemples/plan-exemple.json', { cache: 'no-store' });
     if (!res.ok) throw new Error('exemple introuvable');
-    await importText(await res.text(), 'Plan d’exemple ouvert.');
+    await importText(await res.text(), { name: 'Exemple', message: 'Plan d’exemple ouvert.' });
   } catch (err) {
     toast(`Impossible d’ouvrir l’exemple : ${err.message}`);
   }
@@ -130,17 +147,31 @@ function syncHistoryButtons() {
   const canRedo = store.future.length > 0;
   ['btn-undo', 'menu-undo'].forEach((id) => { $(id).disabled = !canUndo; });
   ['btn-redo', 'menu-redo'].forEach((id) => { $(id).disabled = !canRedo; });
-  const hasSel = !!(store.ui.selected && store.ui.selected !== 'room') || !!store.ui.light;
-  $('menu-duplicate').disabled = !(store.selectedItem || store.selectedLight);
+  const hasSel = !!(store.ui.selected && store.ui.selected !== 'room') || !!store.ui.light || !!store.ui.group || store.ui.vertex !== null;
+  $('menu-duplicate').disabled = !store.sel.ids.length;
   $('menu-delete').disabled = !hasSel;
+  $('menu-move').disabled = !(store.sel.ids.length || store.sel.vertices.length);
 }
 
 store.subscribe((kind) => {
   if (kind === 'plan') plan.render();
   if (kind === 'select') plan.render();
   if (kind === 'tool') { syncTools(); plan.render(); }
+  if (kind === 'savefail') toast('Enregistrement impossible dans ce navigateur (stockage plein ou bloqué). Exporte tes données en JSON.');
+  if (kind === 'switch') { plan.cancel(); store.setTool('select'); reframe(); }
   syncHistoryButtons();
 });
+
+// En passant d'une variante à l'autre, la vue ne bouge pas si la pièce occupe la même place : on compare mieux.
+let framedRoom = '';
+function reframe() {
+  const { room } = store.state;
+  const now = room.length ? JSON.stringify(bounds(room)) : '';
+  if (now && now === framedRoom) return;
+  framedRoom = now;
+  plan.fit();
+  view3d.resetView();
+}
 
 // ── Menus ──────────────────────────────────────────────────────────────────
 const menus = new MenuBar([
@@ -149,9 +180,11 @@ const menus = new MenuBar([
   { triggerId: 'menu-help-trigger', dropdownId: 'menu-help-dropdown' },
 ]);
 menus.onAction('menu-shortcuts', () => $('shortcuts').showModal());
-menus.onAction('menu-new', async () => { if (await actions.newPlan()) { if (view !== 'plan') setView('plan'); plan.render(); } });
+menus.onAction('menu-new', () => { workspace.addTab(); if (view !== 'plan') setView('plan'); });
+menus.onAction('menu-duplicate-tab', () => $('tab-duplicate').click());
 menus.onAction('menu-open', () => $('open-input').click());
-menus.onAction('menu-save', exportData);
+menus.onAction('menu-save', exportPlan);
+menus.onAction('menu-save-project', exportProject);
 menus.onAction('menu-example', openExample);
 menus.onAction('menu-export-svg', exportSvg);
 menus.onAction('menu-export-png', takeSnapshot);
@@ -159,9 +192,21 @@ menus.onAction('menu-undo', () => store.undo());
 menus.onAction('menu-redo', () => store.redo());
 menus.onAction('menu-duplicate', actions.duplicateSelected);
 menus.onAction('menu-delete', actions.deleteSelected);
+menus.onAction('menu-select-all', actions.selectAll);
+menus.onAction('menu-move', openMove);
 $('open-input').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; await openFile(f); });
 $('btn-undo').addEventListener('click', () => store.undo());
 $('btn-redo').addEventListener('click', () => store.redo());
+
+// Déplacement précis : la fenêtre s'ancre au bouton du panneau de la sélection.
+function openMove() {
+  const btn = [...document.querySelectorAll('.move-btn')].find((b) => b.getClientRects().length);
+  if (!btn) { toast('Sélectionne d’abord un élément, un point ou un mur.'); return; }
+  if (btn.disabled) { toast('La sélection est verrouillée.'); return; }
+  openPopover($('pop-move'), btn);
+  $('moveDist').focus();
+  $('moveDist').select();
+}
 
 // État vide
 $('empty-draw').addEventListener('click', () => store.setTool('wall'));
@@ -209,44 +254,65 @@ window.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
   if (mod && key === 'z') { if (typing) return; e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return; }
   if (mod && key === 'y') { if (typing) return; e.preventDefault(); store.redo(); return; }
-  if (mod && key === 's') { e.preventDefault(); exportData(); return; }
+  if (mod && key === 's') { e.preventDefault(); exportPlan(); return; }
   if (mod && key === 'o') { e.preventDefault(); $('open-input').click(); return; }
   if (typing) return;
+  if (mod && key === 'a') { e.preventDefault(); actions.selectAll(); return; }
+  if (!mod && key === 'd') { e.preventDefault(); openMove(); return; }
   if (mod && key === 'd') { e.preventDefault(); actions.duplicateSelected(); return; }
   if (key === 'escape') {
+    if (e.defaultPrevented) return; // Échap vient de fermer une fenêtre déroulante
     if (plan.isDrafting || store.ui.tool !== 'select') { plan.cancel(); store.setTool('select'); } else store.clearSelection();
     return;
   }
   if ((key === 'delete' || key === 'backspace') && !(store.ui.tool === 'wall' && plan.isDrafting)) {
-    if (store.ui.selected || store.ui.light) { e.preventDefault(); actions.deleteSelected(); }
+    if (store.ui.selected || store.ui.light || store.ui.group) { e.preventDefault(); actions.deleteSelected(); }
     return;
   }
-  const tools = { v: 'select', w: 'wall', o: 'object', m: 'measure' };
+  const tools = { v: 'select', s: 'marquee', w: 'wall', o: 'object', m: 'measure' };
   if (!mod && tools[key] && view === 'plan') { store.setTool(tools[key]); return; }
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-  if (arrows[key] && (store.selectedItem || store.selectedLight)) {
+  if (arrows[key] && !mod && (store.sel.ids.length || store.sel.vertices.length)) {
     e.preventDefault();
-    if (actions.blocked(store.ui.light || store.ui.selected)) return;
     const step = e.shiftKey ? 10 : 1;
-    const [dx, dy] = arrows[key];
-    store.checkpoint();
-    const it = store.selectedItem;
-    if (it) { it.x += dx * step; it.y += dy * step; delete it.wallIndex; } else { const l = store.selectedLight; l.x += dx * step; l.planY += dy * step; }
-    store.changed();
+    actions.moveSelected(arrows[key][0] * step, arrows[key][1] * step);
   }
 });
 
 // ── Démarrage ──────────────────────────────────────────────────────────────
 initDialogs();
 initPopovers();
-applyTokens();
+const tokens = applyTokens();
 store.load();
+initTabs();
 initPanel({ onSnapshot: takeSnapshot });
 syncTools();
 syncHistoryButtons();
 store.emit('plan');
 store.emit('render');
-requestAnimationFrame(() => plan.fit());
+store.emit('switch');
 startUpdateCheck({ versionUrl: 'version.json', onUpdated: (v) => toast(`Mis à jour en v${v}`) });
 
+// Une modification récente n'attend pas les 400 ms si la page se ferme ou passe à l'arrière-plan.
+window.addEventListener('pagehide', () => store.flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) store.flush(); });
+window.addEventListener('storage', (e) => { if (e.key === store.projectsKey) store.adopt(e.newValue); });
+
 window.roomplanner = { store, plan, view3d }; // pratique pour le débogage en console
+
+// ── Fin du chargement ──────────────────────────────────────────────────────
+// Les styles des CDN (polices, icônes) sont attendus 4 s au plus : l'app fonctionne sans eux.
+const cdnStyles = [...document.querySelectorAll('link[media="print"]')].map((l) => new Promise((done) => {
+  l.addEventListener('load', done);
+  l.addEventListener('error', done);
+}));
+const patience = new Promise((done) => { setTimeout(done, 4000); });
+const fontsReady = async () => {
+  await Promise.all(cdnStyles);
+  await Promise.all(['400 16px Inter', '700 16px "Playfair Display"', '16px tabler-icons'].map((f) => document.fonts.load(f).catch(() => {})));
+};
+await Promise.race([Promise.all([tokens, fontsReady()]), patience]);
+clearTimeout(window.loadingTimer);
+window.removeEventListener('error', window.loadingFailed);
+window.removeEventListener('unhandledrejection', window.loadingFailed);
+$('loading').remove();

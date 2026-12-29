@@ -4,7 +4,10 @@
 export const WALL_THICKNESS = 12;
 export const WALL_DEFAULT = '#d5ddd5';
 export const FORMAT = 'planificateur-piece';
-export const SCHEMA_VERSION = 6;
+// Schéma 7 : le contour de la pièce est la face intérieure des murs (avant : leur milieu).
+export const SCHEMA_VERSION = 7;
+export const PROJECTS_FORMAT = 'roomplanner-projets';
+export const PROJECTS_VERSION = 1;
 
 // Palette de contenu (couleurs des murs, objets et lumières) : propre aux plans, hors tokens.
 export const PALETTE = [
@@ -216,22 +219,27 @@ export function inwardNormals(room) {
   return out;
 }
 
-// Contour intérieur et extérieur des murs (épaisseur t, centrée sur le contour),
+// Faces intérieure (le contour lui-même : cotes utiles) et extérieure des murs,
 // avec des angles en onglet : sert au dessin 2D comme à la 3D.
 export function wallRings(room, t = WALL_THICKNESS) {
   const n = inwardNormals(room);
-  const inner = [];
-  const outer = [];
-  room.forEach((p, i) => {
+  const outer = room.map((p, i) => {
     const prev = n[(i - 1 + room.length) % room.length];
     const next = n[i];
     const k = Math.max(0.3, 1 + prev.x * next.x + prev.y * next.y);
-    const vx = ((prev.x + next.x) / k) * (t / 2);
-    const vy = ((prev.y + next.y) / k) * (t / 2);
-    inner.push({ x: p.x + vx, y: p.y + vy });
-    outer.push({ x: p.x - vx, y: p.y - vy });
+    return { x: p.x - ((prev.x + next.x) / k) * t, y: p.y - ((prev.y + next.y) / k) * t };
   });
-  return { inner, outer, normals: n };
+  return { inner: room, outer, normals: n };
+}
+
+// Emprise rectangulaire (axes du plan) d'un objet, rotation comprise.
+export function itemBox(it) {
+  const r = ((it.rot || 0) * Math.PI) / 180;
+  const hw = (Math.abs(it.w * Math.cos(r)) + Math.abs(it.d * Math.sin(r))) / 2;
+  const hh = (Math.abs(it.w * Math.sin(r)) + Math.abs(it.d * Math.cos(r))) / 2;
+  const cx = it.x + it.w / 2;
+  const cy = it.y + it.d / 2;
+  return { cx, cy, x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
 }
 
 // Mur sur lequel est posée une porte ou une fenêtre (null si aucun n'est assez proche).
@@ -255,25 +263,69 @@ export function wallMatch(it, room) {
   return best;
 }
 
+const wallAngle = (a, b) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+export const normDeg = (deg) => ((deg % 360) + 360) % 360;
+
+// Centre une ouverture dans l'épaisseur du mur i, à s cm de son premier angle.
+function placeOnWall(it, room, i, s) {
+  const a = room[i];
+  const b = room[(i + 1) % room.length];
+  const len = dist(a, b) || 1;
+  const n = inwardNormals(room)[i];
+  it.x = a.x + ((b.x - a.x) / len) * s - n.x * (WALL_THICKNESS / 2) - it.w / 2;
+  it.y = a.y + ((b.y - a.y) / len) * s - n.y * (WALL_THICKNESS / 2) - it.d / 2;
+}
+// Garde l'ouverture entre les deux angles du mur quand elle y tient.
+const clampOnWall = (s, w, len) => (w < len ? clamp(s, w / 2, len - w / 2) : len / 2);
+
 // Aimante une porte ou une fenêtre sur le mur le plus proche (rotation et position).
 export function snapOpeningToWall(it, room) {
-  if (!isOpening(it) || room.length < 2) return;
-  const cx = it.x + it.w / 2;
-  const cy = it.y + it.d / 2;
-  let best = null;
-  for (let i = 0; i < room.length; i += 1) {
-    const a = room[i];
-    const b = room[(i + 1) % room.length];
-    if (Math.hypot(b.x - a.x, b.y - a.y) < 1) continue;
-    const pr = projectOnSegment({ x: cx, y: cy }, a, b);
-    if (!best || pr.d < best.d) best = { ...pr, i, angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI };
+  if (!isOpening(it) || room.length < 3) return;
+  const c = { x: it.x + it.w / 2, y: it.y + it.d / 2 };
+  const near = nearestWall(c, room);
+  if (near.d >= 90) return;
+  const a = room[near.index];
+  const b = room[(near.index + 1) % room.length];
+  const len = dist(a, b);
+  // Des deux sens possibles le long du mur, on garde le plus proche de la rotation actuelle.
+  const angle = normDeg(wallAngle(a, b));
+  const gap = Math.abs(normDeg((it.rot || 0) - angle + 180) - 180);
+  it.rot = gap > 90 ? normDeg(angle + 180) : angle;
+  placeOnWall(it, room, near.index, clampOnWall(near.t * len, it.w, len));
+  it.wallIndex = near.index;
+}
+
+// Portes et fenêtres des murs dont un angle va bouger : elles suivent leur mur.
+// À appeler avant la modification du contour, puis apply() après chaque étape.
+export function carryOpenings(state, moved) {
+  const { room } = state;
+  const list = [];
+  for (const it of state.items) {
+    const m = isOpening(it) ? wallMatch(it, room) : null;
+    if (!m) continue;
+    const aMoved = moved.has(m.i);
+    const bMoved = moved.has((m.i + 1) % room.length);
+    if (aMoved || bMoved) list.push({ it, i: m.i, s: m.s, len: m.len, aMoved, bMoved, rot: Number(it.rot) || 0, angle: wallAngle(m.a, m.b) });
   }
-  if (best && best.d < 90) {
-    it.rot = best.angle;
-    it.x = best.x - it.w / 2;
-    it.y = best.y - it.d / 2;
-    it.wallIndex = best.i;
-  }
+  return {
+    ids: new Set(list.map((o) => o.it.id)),
+    apply() {
+      for (const o of list) {
+        const a = state.room[o.i];
+        const b = state.room[(o.i + 1) % state.room.length];
+        const len = dist(a, b);
+        if (len < 1) continue;
+        // La distance à l'angle resté fixe ne change pas.
+        let s = (o.s / o.len) * len;
+        if (!o.aMoved) s = o.s;
+        else if (!o.bMoved) s = len - (o.len - o.s);
+        const turn = wallAngle(a, b) - o.angle;
+        o.it.rot = Math.abs(turn) < 1e-6 ? o.rot : normDeg(o.rot + turn);
+        placeOnWall(o.it, state.room, o.i, clampOnWall(s, o.it.w, len));
+        o.it.wallIndex = o.i;
+      }
+    },
+  };
 }
 
 // Angle (en degrés, sens horaire à l'écran) du battant d'une porte autour de sa charnière,
@@ -292,18 +344,20 @@ export function doorSwing(it, room) {
 
 // ── Sérialisation ───────────────────────────────────────────────────────────
 
-export function projectForExport(state, render) {
+export function projectForExport(state, render, name) {
   normalize(state);
   return {
     format: FORMAT,
+    schemaVersion: SCHEMA_VERSION,
     version: SCHEMA_VERSION,
+    ...(name ? { name } : {}),
     units: 'cm',
     exportedAt: new Date().toISOString(),
     wallHeight: num(state.wallHeight, 250),
     wallColor: state.wallColor,
     floor: state.floor,
     roomLocked: state.roomLocked,
-    render: { ...render },
+    ...(render ? { render: { ...render } } : {}),
     lights: state.lights.map((l) => ({ ...l })),
     room: state.room.map((p) => ({ x: Number(p.x), y: Number(p.y) })),
     columns: state.columns.map((c) => ({
@@ -321,10 +375,12 @@ export function projectForExport(state, render) {
   };
 }
 
-// Valide un fichier importé (schémas 4 à 6) et renvoie { state, render }.
+// Valide un plan (schémas 4 à 7) et renvoie { state, render } ; render vaut null si le fichier n'en a pas.
 export function validateProject(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Le fichier doit contenir un objet JSON.');
   if (!Array.isArray(data.room) || !Array.isArray(data.items)) throw new Error('Le JSON doit contenir les tableaux « room » et « items ».');
+  const version = num(data.schemaVersion ?? data.version, 4);
+  if (version > SCHEMA_VERSION) throw new Error('Ce plan vient d’une version plus récente de Roomplanner.');
   const pointList = (arr, label, min) => {
     if (!Array.isArray(arr) || arr.length < min) throw new Error(`${label} : nombre de points insuffisant.`);
     return arr.map((p, i) => {
@@ -413,8 +469,17 @@ export function validateProject(data) {
     floor: FLOORS[data.floor] ? data.floor : 'parquet',
     roomLocked: data.roomLocked === true,
   });
-  const render = { ...defaultRender() };
+  // Avant le schéma 7, le contour passait au milieu des murs. Ses mesures sont conservées et
+  // deviennent les cotes intérieures ; les ouvertures sont recentrées dans l'épaisseur du mur.
+  if (version < 7) {
+    for (const it of state.items) {
+      const m = isOpening(it) ? wallMatch(it, state.room) : null;
+      if (m) placeOnWall(it, state.room, m.i, m.s);
+    }
+  }
+  let render = null;
   if (data.render && typeof data.render === 'object') {
+    render = defaultRender();
     const r = data.render;
     if (r.mode === 'realistic' || r.mode === 'standard') render.mode = r.mode;
     if (r.ambiance in AMBIANCES || r.ambiance === 'custom') render.ambiance = r.ambiance;
@@ -425,4 +490,38 @@ export function validateProject(data) {
     render.softShadows = r.softShadows !== false;
   }
   return { state, render };
+}
+
+export const newKey = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+// Valide un ensemble de projets : { current, projects: [{ id, name, current, plans: [{ id, name, plan }] }] }.
+// strict : refuse un plan illisible (import) ; sinon il est conservé tel quel et signalé à l'ouverture.
+export function validateProjects(data, { strict = false } = {}) {
+  if (!data || !Array.isArray(data.projects) || !data.projects.length) throw new Error('Le fichier ne contient aucun projet.');
+  if (num(data.schemaVersion, 1) > PROJECTS_VERSION) throw new Error('Ces projets viennent d’une version plus récente de Roomplanner.');
+  const used = new Set();
+  const key = (raw, prefix) => {
+    const id = raw && !used.has(String(raw)) ? String(raw) : newKey(prefix);
+    used.add(id);
+    return id;
+  };
+  const projects = data.projects.map((p, i) => {
+    const plans = (Array.isArray(p?.plans) ? p.plans : []).map((t, k) => {
+      if (strict) validateProject(t?.plan);
+      return { id: key(t?.id, 't'), name: String(t?.name || `Pièce ${k + 1}`), plan: t?.plan ?? null };
+    });
+    if (!plans.length) plans.push({ id: key(null, 't'), name: 'Pièce 1', plan: projectForExport(newState()) });
+    return {
+      id: key(p?.id, 'p'),
+      name: String(p?.name || `Projet ${i + 1}`),
+      current: plans.some((t) => t.id === p?.current) ? p.current : plans[0].id,
+      plans,
+    };
+  });
+  return {
+    format: PROJECTS_FORMAT,
+    schemaVersion: PROJECTS_VERSION,
+    current: projects.some((p) => p.id === data.current) ? data.current : projects[0].id,
+    projects,
+  };
 }

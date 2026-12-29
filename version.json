@@ -1,9 +1,9 @@
 {
-  "version": "1.5.0",
-  "date": "2026-10-26",
+  "version": "1.6.0",
+  "date": "2026-12-29",
   "changes": [
-    "Panneau de droite réduit aux propriétés de la sélection, sans barre de défilement",
-    "Boutons Ajouter, Pièce et Éléments dans la barre d'outils ; réglages du rendu dans la vue 3D",
-    "Sur mobile, les propriétés s'ouvrent en feuille depuis le bas"
+    "Projets et onglets : plusieurs pièces ou variantes par projet, à dupliquer, renommer, ranger ; tout s'exporte et se réimporte en JSON",
+    "Les cotes des murs, la surface et les longueurs saisies sont des mesures intérieures",
+    "Sélection multiple (Maj + clic, rectangle, outil « Multiple ») : meubles, points et murs se déplacent et tournent ensemble"
   ]
 }
