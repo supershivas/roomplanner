@@ -1,7 +1,7 @@
 // Inspecteur (propriétés de la sélection), catalogue d'ajout, liste des éléments et réglages du rendu 3D.
 import { store } from './store.js';
 import {
-  OBJECT_TYPES, LIGHT_TYPES, FLOORS, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
+  OBJECT_TYPES, LIGHT_TYPES, FLOORS, floorOf, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
   itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, shelfSides, SHELF_MAX, SHELF_SIDES, hasWorkstation, screenCount,
 } from './model.js';
 import {
@@ -30,7 +30,7 @@ export function initPanel({ onSnapshot }) {
   };
   fillSelect('pType', Object.entries(OBJECT_TYPES).map(([k, v]) => [k, v.label]));
   fillSelect('pShelfSides', Object.entries(SHELF_SIDES));
-  fillSelect('floorType', Object.entries(FLOORS));
+  fillSelect('floorType', Object.entries(FLOORS).map(([k, v]) => [k, v.label]));
 
   // ── Couleurs : un bouton par champ, une palette partagée ──
   const colorButtons = [];
@@ -294,10 +294,49 @@ export function initPanel({ onSnapshot }) {
     store.changed();
   });
   $('floorType').addEventListener('change', () => {
-    store.checkpoint();
-    store.state.floor = $('floorType').value;
-    store.changed();
+    editFloor({ floor: $('floorType').value, floorTone: null, floorSize: null });
   });
+  $('floorAngle').addEventListener('change', () => editFloor({ floorAngle: Number($('floorAngle').value) }));
+  $('floorSize').addEventListener('change', () => editFloor({ floorSize: Number($('floorSize').value) }));
+  $('floorTones').addEventListener('click', (e) => {
+    const tone = e.target.closest('[data-tone]')?.dataset.tone;
+    if (tone) editFloor({ floorTone: tone });
+  });
+  function editFloor(patch) {
+    store.checkpoint();
+    const f = floorOf(Object.assign(store.state, patch));
+    Object.assign(store.state, { floor: f.type, floorTone: f.tone, floorAngle: f.angle, floorSize: f.size });
+    store.changed();
+  }
+  let shownFloor = null; // revêtement dont les teintes et tailles sont affichées
+  function syncFloor() {
+    const f = floorOf(store.state);
+    const def = FLOORS[f.type];
+    if (shownFloor !== f.type) {
+      shownFloor = f.type;
+      $('floorTones').replaceChildren(...Object.entries(def.tones).map(([key, [name, hex]]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch';
+        b.style.backgroundColor = hex;
+        b.title = name;
+        b.setAttribute('aria-label', name);
+        b.dataset.tone = key;
+        return b;
+      }));
+      fillSelect('floorSize', (def.sizes || []).map((n) => [n, `${n} × ${n} cm`]));
+    }
+    $('floorTones').querySelectorAll('.swatch').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tone === f.tone)));
+    $('floorToneName').textContent = f.name;
+    $('floorAngleField').hidden = !def.turn;
+    $('floorSizeField').hidden = !def.sizes;
+    setValue('floorType', f.type);
+    setValue('floorAngle', f.angle);
+    if (def.sizes) setValue('floorSize', f.size);
+    $('floorBtn').querySelector('.color-btn__dot').style.background = f.hex;
+    $('floorBtn').querySelector('.color-btn__name').textContent = def.label;
+    $('floorBtn').title = `${def.label}, ${f.name}`;
+  }
 
   // ── Éclairage ──
   function updateLight(key, value) {
@@ -422,7 +461,7 @@ export function initPanel({ onSnapshot }) {
 
     // Pièce
     setValue('wallHeight', Math.round(state.wallHeight));
-    setValue('floorType', state.floor);
+    syncFloor();
     $('roomCreate').hidden = state.room.length >= 3;
     $('wallLengthField').hidden = state.room.length < 3 || ui.vertex !== null;
     if (state.room.length >= 3) {

@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.11.0 — 2026-12-29
+- Sols : 7 revêtements (parquet à lames ou à bâtons rompus, carrelage, damier, béton ciré, linoléum, moquette), chacun avec ses teintes
+- Sens de pose du sol (droit, diagonale, tourné) et taille des carreaux
+
 ## 1.10.0 — 2026-12-29
 - Le bureau du catalogue est le TROTTEN électrique d'IKEA, décor frêne/blanc : 160 × 80 cm, hauteur réglable de 71 à 118 cm
 - Piètement du bureau au choix (blanc ou anthracite), dans « Plus d'options »

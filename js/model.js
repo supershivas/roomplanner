@@ -54,11 +54,39 @@ export const LIGHT_TYPES = {
   lamp: { label: 'Lampe ponctuelle', name: 'Lampe', short: 'Lampe' },
 };
 
-export const FLOORS = {
-  parquet: 'Parquet',
-  tile: 'Carrelage',
-  concrete: 'Béton ciré',
+// Sols du rendu réaliste. tones : teintes propres à chaque revêtement, la première par défaut.
+// turn : le motif a un sens de pose ; sizes : côté des carreaux en cm.
+const WOODS = {
+  honey: ['Miel', '#b08a62'], light: ['Frêne clair', '#d3bb95'], natural: ['Chêne naturel', '#bf9b6e'],
+  white: ['Blanchi', '#d8cfc0'], grey: ['Gris', '#9b9388'], walnut: ['Noyer', '#76533a'], dark: ['Wengé', '#4a352a'],
 };
+const TILES = {
+  white: ['Blanc cassé', '#dddcd9'], beige: ['Beige', '#d2c4ad'], grey: ['Gris clair', '#b4b6b6'],
+  slate: ['Ardoise', '#565b60'], black: ['Noir', '#2e3033'], terracotta: ['Terre cuite', '#b46e50'], green: ['Vert sauge', '#93a893'],
+};
+const TILE_SIZES = [10, 20, 30, 45, 60, 80];
+export const FLOORS = {
+  parquet: { label: 'Parquet à lames', tones: WOODS, turn: true },
+  herringbone: { label: 'Parquet bâtons rompus', tones: WOODS, turn: true },
+  tile: { label: 'Carrelage', tones: TILES, turn: true, sizes: TILE_SIZES, size: 60 },
+  checker: {
+    label: 'Damier', turn: true, sizes: TILE_SIZES, size: 30,
+    tones: { black: ['Noir et blanc', '#2e3033'], grey: ['Gris et blanc', '#8b8f91'], beige: ['Beige et blanc', '#bfa988'], green: ['Vert et blanc', '#5f7f6d'], terracotta: ['Terre cuite et blanc', '#b46e50'], blue: ['Bleu et blanc', '#48617c'] },
+  },
+  concrete: { label: 'Béton ciré', tones: { grey: ['Gris', '#a7a8a5'], light: ['Gris clair', '#c9c9c5'], dark: ['Anthracite', '#5d6063'], sand: ['Sable', '#bfb09a'] } },
+  lino: { label: 'Linoléum', tones: { sand: ['Sable', '#cdbd9f'], grey: ['Gris', '#a3a7a8'], green: ['Vert', '#7f9480'], blue: ['Bleu', '#6f8597'], red: ['Brique', '#9a5a4a'], charcoal: ['Charbon', '#4c4f52'] } },
+  carpet: { label: 'Moquette', tones: { beige: ['Beige', '#c8baa3'], grey: ['Gris', '#94979a'], charcoal: ['Charbon', '#4d5054'], blue: ['Bleu nuit', '#3d4f66'], green: ['Vert', '#5d7461'], red: ['Brique', '#8f4a3f'] } },
+};
+export const FLOOR_ANGLES = [0, 45, 90];
+// Complète les choix du sol : une teinte ou une taille inconnue du revêtement reprend sa valeur par défaut.
+export function floorOf(state) {
+  const type = Object.hasOwn(FLOORS, state.floor) ? state.floor : 'parquet';
+  const def = FLOORS[type];
+  const tone = Object.hasOwn(def.tones, state.floorTone) ? state.floorTone : Object.keys(def.tones)[0];
+  const angle = def.turn && FLOOR_ANGLES.includes(Number(state.floorAngle)) ? Number(state.floorAngle) : 0;
+  const size = def.sizes ? (def.sizes.includes(Number(state.floorSize)) ? Number(state.floorSize) : def.size) : null;
+  return { type, tone, angle, size, name: def.tones[tone][0], hex: def.tones[tone][1] };
+}
 
 // Réglages du rendu 3D : préférences d'affichage, hors historique d'annulation.
 export function defaultRender() {
@@ -88,6 +116,9 @@ export function newState() {
     wallHeight: 250,
     wallColor: WALL_DEFAULT,
     floor: 'parquet',
+    floorTone: 'honey',
+    floorAngle: 0,
+    floorSize: null,
     roomLocked: false,
   };
 }
@@ -149,7 +180,8 @@ export function normalize(state) {
   if (!Array.isArray(state.lights)) state.lights = [];
   state.wallHeight = num(state.wallHeight, 250) > 0 ? num(state.wallHeight, 250) : 250;
   state.wallColor = paletteColor(state.wallColor, WALL_DEFAULT);
-  if (!FLOORS[state.floor]) state.floor = 'parquet';
+  const floor = floorOf(state);
+  Object.assign(state, { floor: floor.type, floorTone: floor.tone, floorAngle: floor.angle, floorSize: floor.size });
   state.roomLocked = state.roomLocked === true;
   for (const c of state.columns) {
     if (c.colorLinked === true) c.color = state.wallColor;
@@ -395,6 +427,9 @@ export function projectForExport(state, render, name) {
     wallHeight: num(state.wallHeight, 250),
     wallColor: state.wallColor,
     floor: state.floor,
+    floorTone: state.floorTone,
+    floorAngle: state.floorAngle,
+    ...(state.floorSize ? { floorSize: state.floorSize } : {}),
     roomLocked: state.roomLocked,
     ...(render ? { render: { ...render } } : {}),
     lights: state.lights.map((l) => ({ ...l })),
@@ -509,7 +544,7 @@ export function validateProject(data) {
 
   const state = normalize({
     room, columns, items, lights, wallHeight, wallColor,
-    floor: FLOORS[data.floor] ? data.floor : 'parquet',
+    floor: data.floor, floorTone: data.floorTone, floorAngle: data.floorAngle, floorSize: data.floorSize,
     roomLocked: data.roomLocked === true,
   });
   // Avant le schéma 7, le contour passait au milieu des murs. Ses mesures sont conservées et

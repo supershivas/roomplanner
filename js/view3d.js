@@ -13,7 +13,7 @@ import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { store } from './store.js';
 import {
   WALL_THICKNESS, OBJECT_TYPES, isOpening, wallRings, wallMatch, doorSwing, itemHeight, itemElevation,
-  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost, hasWorkstation, workstation, steamStation,
+  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost, hasWorkstation, workstation, floorOf, steamStation,
 } from './model.js';
 import { captureSelection } from './selection.js';
 import { floorTexture, grainTexture, FLOOR_LOOK } from './textures3d.js';
@@ -206,11 +206,12 @@ export function createView3d(container, { onUnavailable } = {}) {
 
     if (state.room.length >= 3) {
       // Sol
-      const look = FLOOR_LOOK[state.floor] || FLOOR_LOOK.parquet;
+      const covering = floorOf(state);
+      const look = FLOOR_LOOK[covering.type];
       // Jusqu'à la face extérieure des murs : le sol continue sous les portes.
       const shape = new THREE.Shape(wallRings(state.room).outer.map((p) => new THREE.Vector2(p.x, -p.y)));
       const floorMat = realistic
-        ? new THREE.MeshPhysicalMaterial({ map: floorTexture(state.floor), roughness: look.roughness, clearcoat: look.clearcoat, clearcoatRoughness: 0.35 })
+        ? new THREE.MeshPhysicalMaterial({ map: floorTexture(covering), roughness: look.roughness, clearcoat: look.clearcoat, clearcoatRoughness: 0.35 })
         : new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.9 });
       const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), floorMat);
       floor.rotation.x = -Math.PI / 2;

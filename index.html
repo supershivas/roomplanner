@@ -264,7 +264,7 @@
         <label class="stack" id="wallLengthField"><span>Longueur intérieure du mur (cm)</span><input type="number" id="wallLength" min="1" step="0.1"></label>
         <div class="grid2">
           <label class="stack"><span>Hauteur plafond</span><input type="number" id="wallHeight" min="100" step="5"></label>
-          <label class="stack"><span>Sol (rendu réaliste)</span><select id="floorType"></select></label>
+          <div class="stack"><span>Sol</span><button type="button" class="color-btn" id="floorBtn" data-pop="pop-floor" aria-haspopup="true" aria-expanded="false"><i class="color-btn__dot"></i><span class="color-btn__name"></span><i class="ti ti-chevron-down"></i></button></div>
         </div>
         <div class="stack"><span>Couleur des murs</span><button type="button" class="color-btn" id="wallColorBtn" aria-haspopup="true"><i class="color-btn__dot"></i><span class="color-btn__name"></span><i class="ti ti-chevron-down"></i></button></div>
         <div class="grid2">
@@ -309,6 +309,16 @@
       <button type="button" class="btn btn-wide" id="rSnapshot"><i class="ti ti-camera"></i> Enregistrer l’image (PNG)</button>
     </div>
     <p class="hint" id="standard-hint">Le mode Éditeur reste rapide et lisible. Passe en Réaliste pour voir la lumière du jour, les ombres et vos sources lumineuses.</p>
+  </div>
+  <div class="pop" id="pop-floor" hidden>
+    <h3>Sol de la pièce</h3>
+    <label class="stack"><span>Revêtement</span><select id="floorType"></select></label>
+    <div class="stack"><span>Teinte : <b id="floorToneName"></b></span><div class="palette" id="floorTones" role="group" aria-label="Teinte du sol"></div></div>
+    <div class="grid2">
+      <label class="stack" id="floorAngleField"><span>Sens de pose</span><select id="floorAngle"><option value="0">Droit</option><option value="45">Diagonale 45°</option><option value="90">Tourné 90°</option></select></label>
+      <label class="stack" id="floorSizeField"><span>Carreaux</span><select id="floorSize"></select></label>
+    </div>
+    <p class="hint">Le sol se voit dans la vue 3D, en mode Réaliste.</p>
   </div>
   <div class="pop pop--list" id="pop-projects" hidden>
     <h3>Projets</h3>

@@ -29,48 +29,77 @@ function canvasTexture(size, draw, repeatCm) {
   return tex;
 }
 
-function parquet(ctx, size) {
+const toRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const shade = (rgb, k) => `rgb(${rgb.map((v) => Math.min(255, v * k) | 0).join(',')})`;
+// Joints et veines suivent la clarté du sol : bruns sur un bois clair, presque noirs sur un bois foncé.
+const seam = (rgb, alpha) => `rgba(${rgb.map((v) => (v * 0.24) | 0).join(',')},${alpha})`;
+const TONES = [[1, 1, 1], [0.943, 0.928, 0.918], [1.057, 1.087, 1.122], [0.898, 0.87, 0.857], [1.091, 1.145, 1.224]];
+
+// Une lame : fond nuancé et veinage dans le sens de la longueur
+function plank(ctx, rand, rgb, x, y, len, h, vertical) {
+  const tone = TONES[Math.floor(rand() * TONES.length)];
+  const k = 0.92 + rand() * 0.16;
+  ctx.save();
+  ctx.translate(x, y);
+  if (vertical) { ctx.rotate(Math.PI / 2); ctx.translate(0, -h); }
+  ctx.beginPath();
+  ctx.rect(0, 0, len, h);
+  ctx.clip();
+  ctx.fillStyle = shade(rgb.map((v, i) => v * tone[i]), k);
+  ctx.fillRect(0, 0, len, h);
+  for (let g = 0; g < 14; g += 1) {
+    ctx.strokeStyle = seam(rgb, 0.05 + rand() * 0.12);
+    ctx.lineWidth = 0.6 + rand() * 1.2;
+    const v = rand() * h;
+    ctx.beginPath();
+    ctx.moveTo(0, v);
+    ctx.bezierCurveTo(len * 0.3, v + (rand() - 0.5) * 5, len * 0.7, v + (rand() - 0.5) * 5, len, v + (rand() - 0.5) * 3);
+    ctx.stroke();
+  }
+  ctx.fillStyle = seam(rgb, 0.6);
+  ctx.fillRect(0, 0, 1.5, h);
+  ctx.fillRect(0, 0, len, 1.5);
+  ctx.restore();
+}
+
+function parquet(ctx, size, rgb) {
   const rand = rng(11);
   const rows = 10;
-  const rowH = size / rows;
-  const tones = [[176, 138, 98], [166, 128, 90], [186, 150, 110], [158, 120, 84], [192, 158, 120]];
+  const h = size / rows;
   for (let r = 0; r < rows; r += 1) {
     let x = -rand() * size * 0.5;
     while (x < size) {
       const len = size * (0.38 + rand() * 0.3);
-      const [R, G, B] = tones[Math.floor(rand() * tones.length)];
-      const k = 0.92 + rand() * 0.16;
-      ctx.fillStyle = `rgb(${R * k | 0},${G * k | 0},${B * k | 0})`;
-      ctx.fillRect(x, r * rowH, len, rowH);
-      // veinage
-      for (let g = 0; g < 14; g += 1) {
-        ctx.strokeStyle = `rgba(${60 + rand() * 30 | 0},${35 + rand() * 20 | 0},15,${0.05 + rand() * 0.1})`;
-        ctx.lineWidth = 0.6 + rand() * 1.2;
-        const y = r * rowH + rand() * rowH;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.bezierCurveTo(x + len * 0.3, y + (rand() - 0.5) * 5, x + len * 0.7, y + (rand() - 0.5) * 5, x + len, y + (rand() - 0.5) * 3);
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(40,22,8,0.55)';
-      ctx.fillRect(x, r * rowH, 1.5, rowH); // joint de bout
+      plank(ctx, rand, rgb, x, r * h, len, h);
       x += len;
     }
-    ctx.fillStyle = 'rgba(40,22,8,0.6)';
-    ctx.fillRect(0, r * rowH, size, 1.5); // joint de rive
   }
 }
 
-function tile(ctx, size) {
+// Lames posées à angle droit, en escalier : le motif se répète tous les 2 × N modules.
+function herringbone(ctx, size, rgb) {
+  const N = 5;
+  const u = size / (2 * N);
+  const mod = (v) => ((v % (2 * N)) + 2 * N) % (2 * N);
+  for (let i = -N; i < 2 * N; i += 1) for (let j = -N; j < 2 * N; j += 1) {
+    const d = mod(i - j);
+    if (d !== 0 && d !== 2 * N - 1) continue;
+    // Même graine de part et d'autre du bord : la lame coupée se raccorde.
+    plank(ctx, rng(100 + mod(i) * 20 + (d ? 7 : 0)), rgb, i * u, j * u, N * u, u, d !== 0);
+  }
+}
+
+function tiles(ctx, size, rgb, cm, alternate) {
   const rand = rng(5);
-  const n = 2;
-  const cell = size / n;
-  ctx.fillStyle = '#9a9d98';
+  const cell = size / 2;
+  const joint = Math.max(1.5, (size * 0.35) / (cm * 2)); // joint de 7 mm, quelle que soit la taille
+  const light = (rgb[0] + rgb[1] + rgb[2]) / 3 > 110 || alternate;
+  ctx.fillStyle = light ? '#9a9d98' : '#777a7b';
   ctx.fillRect(0, 0, size, size);
-  for (let y = 0; y < n; y += 1) for (let x = 0; x < n; x += 1) {
-    const v = 214 + rand() * 14;
-    ctx.fillStyle = `rgb(${v | 0},${(v - 1) | 0},${(v - 4) | 0})`;
-    ctx.fillRect(x * cell + 3, y * cell + 3, cell - 6, cell - 6);
+  for (let y = 0; y < 2; y += 1) for (let x = 0; x < 2; x += 1) {
+    const base = alternate && (x + y) % 2 ? [226, 224, 218] : rgb;
+    ctx.fillStyle = shade(base, 0.97 + rand() * 0.06);
+    ctx.fillRect(x * cell + joint, y * cell + joint, cell - joint * 2, cell - joint * 2);
     for (let i = 0; i < 60; i += 1) {
       ctx.fillStyle = `rgba(120,120,115,${rand() * 0.06})`;
       ctx.fillRect(x * cell + rand() * cell, y * cell + rand() * cell, 2 + rand() * 18, 1 + rand() * 3);
@@ -78,17 +107,25 @@ function tile(ctx, size) {
   }
 }
 
-function concrete(ctx, size) {
-  const rand = rng(23);
-  ctx.fillStyle = '#a7a8a5';
+// Taches nuancées qui se raccordent d'un bord à l'autre
+function speckle(ctx, size, rgb, { seed, count, min, max, spread, alpha }) {
+  const rand = rng(seed);
+  ctx.fillStyle = shade(rgb, 1);
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 2600; i += 1) {
-    const v = 130 + rand() * 80;
-    ctx.fillStyle = `rgba(${v | 0},${v | 0},${(v - 3) | 0},${0.05 + rand() * 0.12})`;
-    const r = 2 + rand() * 26;
-    ctx.beginPath();
-    ctx.arc(rand() * size, rand() * size, r, 0, Math.PI * 2);
-    ctx.fill();
+  for (let i = 0; i < count; i += 1) {
+    const k = 1 + (rand() - 0.5) * spread; // même nuance sur les trois canaux : la teinte ne change pas
+    const color = rgb.map((v) => Math.min(255, v * k) | 0);
+    ctx.fillStyle = `rgba(${color.join(',')},${alpha * (0.4 + rand() * 0.6)})`;
+    const r = min + rand() * (max - min);
+    const x = rand() * size;
+    const y = rand() * size;
+    for (const dx of x < r ? [0, size] : x > size - r ? [0, -size] : [0]) {
+      for (const dy of y < r ? [0, size] : y > size - r ? [0, -size] : [0]) {
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 }
 
@@ -107,19 +144,30 @@ function grain(ctx, size) {
   }
 }
 
+// repeat : côté du motif en cm (les carreaux le tirent de leur taille) ; offset : angle de pose de base
 export const FLOOR_LOOK = {
-  parquet: { repeat: 120, roughness: 0.55, clearcoat: 0.25 },
-  tile: { repeat: 120, roughness: 0.3, clearcoat: 0.4 },
-  concrete: { repeat: 240, roughness: 0.82, clearcoat: 0 },
+  parquet: { draw: parquet, repeat: 120, roughness: 0.55, clearcoat: 0.25 },
+  herringbone: { draw: herringbone, repeat: 90, offset: 45, roughness: 0.55, clearcoat: 0.25 },
+  tile: { draw: (ctx, size, rgb, cm) => tiles(ctx, size, rgb, cm, false), roughness: 0.3, clearcoat: 0.4 },
+  checker: { draw: (ctx, size, rgb, cm) => tiles(ctx, size, rgb, cm, true), roughness: 0.3, clearcoat: 0.4 },
+  concrete: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 23, count: 2600, min: 2, max: 28, spread: 0.48, alpha: 0.17 }), repeat: 240, roughness: 0.82, clearcoat: 0 },
+  lino: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 31, count: 9000, min: 1, max: 6, spread: 0.3, alpha: 0.35 }), repeat: 150, roughness: 0.6, clearcoat: 0.1 },
+  carpet: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 37, count: 26000, min: 1, max: 3.5, spread: 0.75, alpha: 0.7 }), repeat: 60, roughness: 1, clearcoat: 0 },
 };
 
-export function floorTexture(kind) {
-  const key = `floor:${kind}`;
-  if (!cache.has(key)) {
-    const draw = { parquet, tile, concrete }[kind] || parquet;
-    cache.set(key, canvasTexture(1024, draw, FLOOR_LOOK[kind]?.repeat ?? 120));
+// floor : résultat de floorOf (model.js). Seul le dernier sol est gardé en mémoire.
+let lastFloor = { key: '', tex: null };
+export function floorTexture(floor) {
+  const key = [floor.type, floor.tone, floor.angle, floor.size].join(':');
+  if (lastFloor.key !== key) {
+    const look = FLOOR_LOOK[floor.type];
+    const rgb = toRgb(floor.hex);
+    lastFloor.tex?.dispose();
+    const tex = canvasTexture(1024, (ctx, size) => look.draw(ctx, size, rgb, floor.size), look.repeat ?? floor.size * 2);
+    tex.rotation = ((floor.angle + (look.offset || 0)) * Math.PI) / 180;
+    lastFloor = { key, tex };
   }
-  return cache.get(key);
+  return lastFloor.tex;
 }
 
 // Veinage en niveaux de gris : multiplie la couleur choisie pour le bois.
