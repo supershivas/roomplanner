@@ -38,6 +38,7 @@ Vanilla JS statique en modules ES, sans build ni dépendance npm. three.js 0.170
 - Sélection : simple (`ui.selected` / `light` / `vertex`) ou multiple (`ui.group`). Lire `store.sel` (éléments + sommets) ; un mur sélectionné = ses deux sommets.
 - Déplacer des sommets : toujours passer par `captureSelection` ou `carryOpenings`, sinon portes et fenêtres restent en arrière.
 - Le plan SVG est redessiné à chaque clic : `click` et `dblclick` n'arrivent pas sur ses éléments. Le double-clic est détecté à la main et la cible cherchée avec `elementFromPoint`.
+- La sélection change au `pointerdown`, avant la perte de focus : `main.js` valide d'abord le champ actif (capture), sinon sa valeur irait au nouvel élément.
 - Tout objet ajouté à `scene` hors de `content` et `rig` (cadres de sélection) doit être retiré explicitement : `build()` ne vide que ces deux groupes.
 - Unités : 1 unité = 1 cm partout (plan, 3D). Les intensités des lumières physiques en dépendent : `LIGHT_K` (`view3d.js`) convertit l'intensité 0–10 de l'interface en candela pour que la loi en 1/d² donne un éclairage lisible à cette échelle.
 - Les ombres de la 3D ne sont recalculées que quand la scène change (`shadowMap.autoUpdate = false`) et le sont avec **tous** les murs : un mur masqué par la caméra (vue en coupe) continue de bloquer la lumière.

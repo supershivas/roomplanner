@@ -43,7 +43,8 @@ export function initPopovers() {
   document.querySelectorAll('[data-pop]').forEach((btn) => {
     btn.addEventListener('click', (e) => { e.stopPropagation(); togglePopover($(btn.dataset.pop), btn); });
   });
-  document.addEventListener('click', (e) => {
+  // pointerdown et non click : le plan redessine l'élément pressé, qui n'émet alors pas de click.
+  document.addEventListener('pointerdown', (e) => {
     if (current && !current.pop.contains(e.target) && !current.anchor.contains(e.target)) closePopovers();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && current) { closePopovers(); e.preventDefault(); } });

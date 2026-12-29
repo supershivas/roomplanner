@@ -16,6 +16,8 @@ export class MenuBar {
     }
 
     document.addEventListener('click', () => this.closeAll());
+    // Le plan redessine l'élément pressé, qui n'émet alors pas de click.
+    document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.menubar')) this.closeAll(); });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.closeAll();
     });

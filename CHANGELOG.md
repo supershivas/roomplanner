@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 1.7.1 — 2026-12-29
+- Corrige le panneau qui gardait les valeurs du meuble précédent
+- Corrige une valeur saisie qui s'appliquait au meuble cliqué ensuite
+- Corrige, en 3D, le clic qui ne sélectionnait rien juste après une modification
+- Les menus et palettes se ferment quand on clique dans le plan
+
 ## 1.7.0 — 2026-12-29
 - Étagères : nombre d'étages au choix (vide = automatique selon la hauteur)
 - Étagères : joues latérales facultatives

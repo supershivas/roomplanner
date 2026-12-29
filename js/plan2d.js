@@ -587,7 +587,10 @@ export function createPlan2d(svg) {
       return;
     }
     if (kind === 'rot') {
-      if (!store.isLocked(id)) drag = { ...at, kind, id };
+      // Clic sans glisser : la poignée laisse sélectionner l'élément qu'elle recouvre.
+      const under = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest?.('[data-kind="item"], [data-kind="column"], [data-kind="light"]')).find(Boolean);
+      const onClick = under && (() => store.select(under.dataset.kind === 'light' ? { light: under.dataset.id } : { id: under.dataset.id }));
+      if (!store.isLocked(id)) drag = { ...at, kind, id, onClick };
       return;
     }
     if (kind === 'rotgroup') {

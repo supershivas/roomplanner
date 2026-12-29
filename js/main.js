@@ -246,6 +246,14 @@ $('open-settings').addEventListener('click', openSettings);
 $('s-export').addEventListener('click', exportData);
 $('s-import').addEventListener('click', () => { $('settings').close(); $('open-input').click(); });
 
+// ── Saisie en cours ────────────────────────────────────────────────────────
+// La sélection change dès l'appui, avant que le champ actif ne perde le focus : on valide d'abord
+// sa valeur, sinon elle s'appliquerait au nouvel élément. Phase de capture : avant le plan et la 3D.
+document.addEventListener('pointerdown', (e) => {
+  const field = document.activeElement;
+  if (EDITING.test(field?.tagName) && field !== e.target && !e.target.closest('label')?.contains(field)) field.blur();
+}, { capture: true });
+
 // ── Clavier ────────────────────────────────────────────────────────────────
 window.addEventListener('keydown', (e) => {
   const typing = EDITING.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;

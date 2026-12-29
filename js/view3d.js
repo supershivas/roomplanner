@@ -788,6 +788,9 @@ export function createView3d(container, { onUnavailable } = {}) {
 
   function pickAt(e) {
     setRay(e);
+    // Scène reconstruite mais pas encore affichée : positions et murs masqués ne sont pas à jour.
+    scene.updateMatrixWorld();
+    applyCutaway();
     const hits = raycaster.intersectObjects(allPicks(), true);
     for (const h of hits) {
       if (!visibleChain(h.object)) continue;

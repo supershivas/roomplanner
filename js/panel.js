@@ -328,10 +328,17 @@ export function initPanel({ onSnapshot }) {
   $('rSnapshot').addEventListener('click', onSnapshot);
 
   // ── Synchronisation de l'affichage ──
-  const setValue = (id, value) => { const n = $(id); if (document.activeElement !== n) n.value = value; };
+  // Un champ en cours de saisie n'est pas écrasé, sauf si la sélection a changé ou la valeur est validée.
+  let shownKey = '';
+  let force = false;
+  const setValue = (id, value) => { const n = $(id); if (force || document.activeElement !== n) n.value = value; };
+  $('inspector').addEventListener('change', () => syncSelection(true));
 
-  function syncSelection() {
+  function syncSelection(validated = false) {
     const { state } = store;
+    const key = JSON.stringify([ui.selected, ui.light, ui.wall, ui.vertex, store.tab.id]);
+    force = validated || key !== shownKey;
+    shownKey = key;
     const it = store.selectedItem;
     const col = store.selectedColumn;
     const has = !!(it || col);
@@ -493,7 +500,7 @@ export function initPanel({ onSnapshot }) {
 
   store.subscribe((kind) => {
     if (kind === 'plan' || kind === 'select') syncSelection();
-    if (kind === 'render') syncRender();
+    if (kind === 'render') { force = false; syncRender(); }
   });
   syncSelection();
   syncRender();
