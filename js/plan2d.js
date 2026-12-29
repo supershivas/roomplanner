@@ -2,8 +2,9 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, WALL_THICKNESS, isOpening, bounds, clamp, round5, dist, wallRings, inwardNormals,
-  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost, hasWorkstation, workstation, steamStation,
+  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost, hasWorkstation, workstation, steamStation, floorOf,
 } from './model.js';
+import { floorKey, floorPattern } from './textures3d.js';
 import { createObjectAt, closeContour, setWallLength, blocked } from './actions.js';
 import { captureSelection, selectionBox } from './selection.js';
 import { numberDialog, say } from './dialogs.js';
@@ -159,7 +160,7 @@ export function createPlan2d(svg) {
   function render() {
     const { state, ui } = store;
     applyViewBox();
-    svg.replaceChildren();
+    [...svg.childNodes].forEach((n) => { if (n !== floorDefs) n.remove(); });
     svg.setAttribute('class', `drawing tool-${ui.tool}${drag?.kind === 'pan' && drag.moved ? ' panning' : ''}`);
     const px = cmPerPx(); // taille d'un pixel écran, en cm
     const fs = 11 * px; // corps du texte : 11 px à l'écran
@@ -186,12 +187,29 @@ export function createPlan2d(svg) {
     drawOverlays(gOver, fs, px);
   }
 
+  // Le motif du sol reste en place d'un dessin à l'autre : recréer son image la ferait clignoter.
+  let floorDefs = null;
+  let floorShown = '';
+  function syncFloor() {
+    const floor = floorOf(store.state);
+    if (floorShown === floorKey(floor)) return;
+    floorShown = floorKey(floor);
+    const { url, size: side, turn } = floorPattern(floor, 0.6);
+    floorDefs?.remove();
+    floorDefs = el('defs');
+    const pat = el('pattern', { id: 'floor-pattern', width: side, height: side, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(${turn})` }, floorDefs);
+    el('image', { href: url, width: side, height: side, preserveAspectRatio: 'none' }, pat);
+    svg.prepend(floorDefs);
+  }
+
   function drawRoom(g, fs, px) {
     const { state, ui } = store;
     const { room } = state;
     const rings = wallRings(room, WALL_THICKNESS);
     const selected = ui.selected === 'room';
     el('polygon', { points: pts(rings.inner), class: 'room-fill' }, g);
+    syncFloor();
+    el('polygon', { points: pts(rings.inner), fill: 'url(#floor-pattern)', 'pointer-events': 'none' }, g);
 
     const ring = (list) => `M ${list.map((p) => `${p.x} ${p.y}`).join(' L ')} Z`;
     const band = el('path', { d: `${ring(rings.outer)} ${ring(rings.inner)}`, class: `wall-band${selected ? ' selected' : ''}`, fill: state.wallColor, 'data-kind': 'wall' }, g);
@@ -222,7 +240,7 @@ export function createPlan2d(svg) {
     const area = Math.abs(signedArea(room)) / 10000;
     const c = interiorCenter(room);
     if (c && area > 0) {
-      const t = el('text', { x: c.x, y: c.y, 'font-size': fs * 1.1, class: 'lbl', opacity: 0.45 }, g);
+      const t = el('text', { x: c.x, y: c.y, 'font-size': fs * 1.1, class: 'lbl', opacity: 0.8 }, g);
       t.textContent = `${fmt(area)} m²`;
     }
 

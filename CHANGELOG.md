@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.12.0 — 2026-12-29
+- Le sol choisi s'affiche aussi sur le plan 2D et en 3D Éditeur, en couleurs adoucies
+
 ## 1.11.0 — 2026-12-29
 - Sols : 7 revêtements (parquet à lames ou à bâtons rompus, carrelage, damier, béton ciré, linoléum, moquette), chacun avec ses teintes
 - Sens de pose du sol (droit, diagonale, tourné) et taille des carreaux

@@ -1,4 +1,4 @@
-// Textures procédurales du rendu réaliste (aucun fichier image à charger).
+// Textures procédurales des sols (plan et 3D) et du bois (aucun fichier image à charger).
 import * as THREE from 'three';
 
 const cache = new Map();
@@ -155,19 +155,42 @@ export const FLOOR_LOOK = {
   carpet: { draw: (ctx, size, rgb) => speckle(ctx, size, rgb, { seed: 37, count: 26000, min: 1, max: 3.5, spread: 0.75, alpha: 0.7 }), repeat: 60, roughness: 1, clearcoat: 0 },
 };
 
-// floor : résultat de floorOf (model.js). Seul le dernier sol est gardé en mémoire.
+// Dessin du sol, partagé par le plan 2D et la 3D. floor : résultat de floorOf (model.js).
+// veil : part de blanc posée dessus (0 en Réaliste) pour que cotes et meubles restent lisibles.
+export const floorKey = (floor) => [floor.type, floor.tone, floor.angle, floor.size].join(':');
+const drawFloor = (floor, veil) => (ctx, size) => {
+  FLOOR_LOOK[floor.type].draw(ctx, size, toRgb(floor.hex), floor.size);
+  if (!veil) return;
+  ctx.fillStyle = `rgba(251,252,251,${veil})`;
+  ctx.fillRect(0, 0, size, size);
+};
+const floorRepeat = (floor) => FLOOR_LOOK[floor.type].repeat ?? floor.size * 2;
+const floorTurn = (floor) => floor.angle + (FLOOR_LOOK[floor.type].offset || 0);
+
+// Seul le dernier sol est gardé en mémoire.
 let lastFloor = { key: '', tex: null };
-export function floorTexture(floor) {
-  const key = [floor.type, floor.tone, floor.angle, floor.size].join(':');
+export function floorTexture(floor, veil = 0) {
+  const key = `${floorKey(floor)}:${veil}`;
   if (lastFloor.key !== key) {
-    const look = FLOOR_LOOK[floor.type];
-    const rgb = toRgb(floor.hex);
     lastFloor.tex?.dispose();
-    const tex = canvasTexture(1024, (ctx, size) => look.draw(ctx, size, rgb, floor.size), look.repeat ?? floor.size * 2);
-    tex.rotation = ((floor.angle + (look.offset || 0)) * Math.PI) / 180;
+    const tex = canvasTexture(1024, drawFloor(floor, veil), floorRepeat(floor));
+    tex.rotation = (floorTurn(floor) * Math.PI) / 180;
     lastFloor = { key, tex };
   }
   return lastFloor.tex;
+}
+
+// Motif pour le plan SVG : image, côté en cm et angle (inverse de celui de la 3D, où l'axe est retourné).
+export function floorPattern(floor, veil) {
+  const full = document.createElement('canvas');
+  full.width = 1024;
+  full.height = 1024;
+  drawFloor(floor, veil)(full.getContext('2d'), 1024);
+  const small = document.createElement('canvas');
+  small.width = 512;
+  small.height = 512;
+  small.getContext('2d').drawImage(full, 0, 0, 512, 512);
+  return { url: small.toDataURL('image/jpeg', 0.85), size: floorRepeat(floor), turn: -floorTurn(floor) };
 }
 
 // Veinage en niveaux de gris : multiplie la couleur choisie pour le bois.

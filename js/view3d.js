@@ -212,7 +212,7 @@ export function createView3d(container, { onUnavailable } = {}) {
       const shape = new THREE.Shape(wallRings(state.room).outer.map((p) => new THREE.Vector2(p.x, -p.y)));
       const floorMat = realistic
         ? new THREE.MeshPhysicalMaterial({ map: floorTexture(covering), roughness: look.roughness, clearcoat: look.clearcoat, clearcoatRoughness: 0.35 })
-        : new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.9 });
+        : new THREE.MeshStandardMaterial({ map: floorTexture(covering, 0.45), roughness: 0.9 });
       const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), floorMat);
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
