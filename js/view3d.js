@@ -13,7 +13,7 @@ import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { store } from './store.js';
 import {
   WALL_THICKNESS, OBJECT_TYPES, isOpening, wallRings, wallMatch, doorSwing, itemHeight, itemElevation,
-  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost, hasWorkstation, workstation, floorOf, steamStation,
+  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost, hasWorkstation, workstation, TOLOMEO, hasLamp, emitsLight, floorOf, steamStation,
 } from './model.js';
 import { captureSelection } from './selection.js';
 import { floorTexture, grainTexture, FLOOR_LOOK } from './textures3d.js';
@@ -462,7 +462,8 @@ export function createView3d(container, { onUnavailable } = {}) {
 
   // Écrans, clavier et souris posés sur un plateau à la hauteur h
   function addWorkstation(it, h, realistic, add) {
-    const { screens, keyboard, mouse } = workstation(it);
+    const { screens, keyboard, mouse, lamp } = workstation(it);
+    if (lamp) addTolomeo(lamp, h, realistic, add);
     const dark = std(realistic, 0x25282d, { roughness: 0.4, metalness: realistic ? 0.3 : 0 });
     const light = std(realistic, 0xe6e6e3, { roughness: 0.5 });
     for (const s of screens) {
@@ -492,6 +493,33 @@ export function createView3d(container, { onUnavailable } = {}) {
       m.castShadow = true;
       add(m);
     }
+  }
+
+  // Tolomeo Micro : socle, deux bras articulés et tête conique, éclairés par buildRig
+  function addTolomeo(lamp, h, realistic, add) {
+    const blue = std(realistic, TOLOMEO.color, { roughness: 0.35, metalness: realistic ? 0.35 : 0 });
+    const steel = std(realistic, 0xb9bcc0, { roughness: 0.3, metalness: realistic ? 0.8 : 0 });
+    const place = (geo, material, x, y, z) => {
+      const m = new THREE.Mesh(geo, material);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      add(m);
+      return m;
+    };
+    const joints = lamp.joints.map((j) => new THREE.Vector3(j.x, h + j.z, j.y));
+    place(new THREE.CylinderGeometry(TOLOMEO.baseR, TOLOMEO.baseR, 1.6, 36), blue, lamp.x, h + 0.8, lamp.y);
+    joints.slice(1).forEach((to, i) => {
+      const from = joints[i];
+      const mid = from.clone().add(to).multiplyScalar(0.5);
+      const arm = place(new THREE.CylinderGeometry(0.55, 0.55, from.distanceTo(to), 12), blue, mid.x, mid.y, mid.z);
+      arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    });
+    joints.forEach((j) => place(new THREE.SphereGeometry(1.1, 14, 10), steel, j.x, j.y, j.z));
+    const head = joints[2];
+    const shade = std(realistic, TOLOMEO.color, { roughness: 0.35, metalness: realistic ? 0.35 : 0, side: THREE.DoubleSide });
+    place(new THREE.CylinderGeometry(2.4, TOLOMEO.headR, 9, 28, 1, true), shade, head.x, head.y - 4, head.z);
+    const bulb = place(new THREE.SphereGeometry(2, 16, 12), new THREE.MeshStandardMaterial({ color: 0x333333, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: realistic ? 5 : 1.2 }), head.x, head.y - 6, head.z);
+    bulb.castShadow = false;
   }
 
   // Station vapeur : cuve, fer posé dessus et cordon
@@ -863,6 +891,28 @@ export function createView3d(container, { onUnavailable } = {}) {
       lamp.shadow.camera.near = 3;
       rig.add(lamp);
     }
+    // Tolomeo posées sur les bureaux et tables : un faisceau vers le plateau
+    for (const it of state.items) {
+      if (!hasLamp(it)) continue;
+      const head = workstation(it).lamp.joints[2];
+      const turn = rad(it.rot || 0);
+      const top = itemElevation(it) + itemHeight(it);
+      const light = new THREE.SpotLight('#ffd9a0', 0.6 * LIGHT_K, 400, rad(62), 0.9, 2);
+      light.position.set(
+        it.x + it.w / 2 + head.x * Math.cos(turn) - head.y * Math.sin(turn),
+        top + head.z - 9,
+        it.y + it.d / 2 + head.x * Math.sin(turn) + head.y * Math.cos(turn),
+      );
+      light.target.position.set(light.position.x, 0, light.position.z);
+      light.castShadow = shadowCount < MAX_SHADOW_LIGHTS;
+      if (light.castShadow) shadowCount += 1;
+      else light.distance = 45; // sans ombre, la lumière traverserait le plateau
+      light.shadow.mapSize.set(512, 512);
+      light.shadow.bias = -0.00003;
+      light.shadow.normalBias = 0.6;
+      light.shadow.camera.near = 3;
+      rig.add(light, light.target);
+    }
     rigSignature = signature();
     updateSelection();
     shadowsDirty = true;
@@ -1040,7 +1090,7 @@ export function createView3d(container, { onUnavailable } = {}) {
   // ── Synchronisation avec le plan ──
   function signature() {
     const { state, render } = store;
-    const wins = state.items.filter((i) => isGlazed(i) || i.type === 'desklamp').map((i) => [i.x, i.y, i.w, i.rot, i.height, i.elevation]);
+    const wins = state.items.filter((i) => isGlazed(i) || emitsLight(i)).map((i) => [i.type, i.x, i.y, i.w, i.d, i.rot, i.height, i.elevation]);
     return JSON.stringify([state.lights, state.room, state.wallHeight, render.mode, render.hour, render.daylight, render.exposure, render.softShadows, wins]);
   }
 
@@ -1055,7 +1105,7 @@ export function createView3d(container, { onUnavailable } = {}) {
 
   // Objets ordinaires déplacés en 3D : seuls leurs groupes bougent, rien n'est reconstruit.
   function isFastMove() {
-    return drag?.moved && drag.cap.items.length === drag.cap.count && drag.cap.items.every((it) => !isOpening(it) && it.type !== 'desklamp');
+    return drag?.moved && drag.cap.items.length === drag.cap.count && drag.cap.items.every((it) => !isOpening(it) && !emitsLight(it));
   }
 
   store.subscribe((kind) => {

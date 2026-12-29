@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.14.0 — 2026-12-29
+- Bureau MITTZON aussi en 160 × 80 cm
+- Bureaux et tables : lampe Tolomeo Micro bleue en option, elle éclaire vraiment le plateau en 3D
+
 ## 1.13.0 — 2026-12-29
 - Nouveau bureau IKEA MITTZON électrique, plaqué chêne et blanc : 140 × 80 cm, hauteur réglable de 62 à 126 cm
 - Carrelage : nouvelle teinte jaune, avec des joints gris foncé

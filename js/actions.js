@@ -2,7 +2,7 @@
 // la vue 3D, le panneau, les menus et le clavier.
 import { store } from './store.js';
 import {
-  OBJECT_TYPES, LIGHT_TYPES, interiorCenter, pointInPolygon, isOpening, inwardNormals, carryOpenings, dist,
+  OBJECT_PRESETS, catalogDef, LIGHT_TYPES, interiorCenter, pointInPolygon, isOpening, inwardNormals, carryOpenings, dist,
   snapOpeningToWall, round5, bounds, LIGHT_DEFAULT_COLOR,
 } from './model.js';
 import { captureSelection } from './selection.js';
@@ -16,14 +16,14 @@ export function blocked(id) {
 }
 
 export function createObjectAt(center, type, { snapToWall = false } = {}) {
-  const def = OBJECT_TYPES[type] || OBJECT_TYPES.furniture;
+  const def = catalogDef(type);
   const { state } = store;
   store.checkpoint();
   const cx = round5(center.x);
   const cy = round5(center.y);
   const item = {
     id: store.newId('o'),
-    type,
+    type: OBJECT_PRESETS[type]?.base ?? type,
     name: def.name,
     w: def.w,
     d: def.d,

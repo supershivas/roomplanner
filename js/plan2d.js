@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, WALL_THICKNESS, isOpening, bounds, clamp, round5, dist, wallRings, inwardNormals,
-  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost, hasWorkstation, workstation, steamStation, floorOf,
+  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost, hasWorkstation, workstation, TOLOMEO, steamStation, floorOf,
 } from './model.js';
 import { floorKey, floorPattern } from './textures3d.js';
 import { createObjectAt, closeContour, setWallLength, blocked } from './actions.js';
@@ -380,7 +380,7 @@ export function createPlan2d(svg) {
     }
 
     if (hasWorkstation(it)) {
-      const { screens, keyboard, mouse } = workstation(it);
+      const { screens, keyboard, mouse, lamp } = workstation(it);
       const at = (o, d, rx, fill) => {
         const n = el('rect', { x: -o.w / 2, y: -d / 2, width: o.w, height: d, rx, class: 'item-detail', transform: `translate(${it.w / 2 + o.x} ${it.d / 2 + o.y}) rotate(${-(o.turn || 0)})` }, grp);
         n.style.fill = fill;
@@ -388,6 +388,13 @@ export function createPlan2d(svg) {
       screens.forEach((o) => at(o, 4, 1, '#30343b'));
       if (keyboard) at(keyboard, keyboard.d, 1.5, '#f2eee5');
       if (mouse) at(mouse, mouse.d, mouse.w / 2, '#f2eee5');
+      if (lamp) {
+        const [, elbow, head] = lamp.joints;
+        const disc = (o, r) => { el('circle', { cx: it.w / 2 + o.x, cy: it.d / 2 + o.y, r, class: 'item-detail' }, grp).style.fill = TOLOMEO.color; };
+        disc(lamp, TOLOMEO.baseR);
+        el('line', { x1: it.w / 2 + elbow.x, y1: it.d / 2 + elbow.y, x2: it.w / 2 + head.x, y2: it.d / 2 + head.y, class: 'item-detail' }, grp);
+        disc(head, TOLOMEO.headR);
+      }
     }
 
     if (it.locked) {

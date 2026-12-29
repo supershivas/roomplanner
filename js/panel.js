@@ -1,7 +1,7 @@
 // Inspecteur (propriétés de la sélection), catalogue d'ajout, liste des éléments et réglages du rendu 3D.
 import { store } from './store.js';
 import {
-  OBJECT_TYPES, LIGHT_TYPES, FLOORS, floorOf, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
+  OBJECT_TYPES, OBJECT_PRESETS, catalogDef, LIGHT_TYPES, FLOORS, floorOf, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
   itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, shelfSides, SHELF_MAX, SHELF_SIDES, hasWorkstation, isDesk, screenCount,
 } from './model.js';
 import {
@@ -91,9 +91,10 @@ export function initPanel({ onSnapshot }) {
     b.addEventListener('click', () => { closePopovers(); onClick(); });
     return b;
   }
-  $('catalog-items').replaceChildren(...Object.entries(OBJECT_TYPES).map(([type, def]) => catalogButton(TYPE_ICONS[type], def.name, () => {
-    store.ui.addType = type;
-    addObjectAtCenter(type);
+  const catalog = Object.keys(OBJECT_TYPES).flatMap((type) => [type, ...Object.keys(OBJECT_PRESETS).filter((k) => OBJECT_PRESETS[k].base === type)]);
+  $('catalog-items').replaceChildren(...catalog.map((key) => catalogButton(TYPE_ICONS[OBJECT_PRESETS[key]?.base ?? key], catalogDef(key).name, () => {
+    store.ui.addType = key;
+    addObjectAtCenter(key);
   })));
   $('catalog-lights').replaceChildren(...Object.entries(LIGHT_TYPES).map(([type, def]) => catalogButton(LIGHT_ICONS[type], def.short, () => addLight(type))));
 
@@ -268,6 +269,7 @@ export function initPanel({ onSnapshot }) {
   $('pScreens').addEventListener('change', () => editItem((it) => { it.screens = Number($('pScreens').value); }));
   $('pDeskFrame').addEventListener('change', () => editItem((it) => { it.frame = $('pDeskFrame').value; }));
   $('pKeyboard').addEventListener('change', () => editItem((it) => { it.keyboard = $('pKeyboard').checked; }));
+  $('pLamp').addEventListener('change', () => editItem((it) => { it.lamp = $('pLamp').checked; }));
   $('pSteam').addEventListener('change', () => editItem((it) => { it.steam = $('pSteam').checked; }));
 
   // Étagère : champ vide = nombre d'étages automatique, selon la hauteur.
@@ -447,6 +449,7 @@ export function initPanel({ onSnapshot }) {
       setValue('pScreens', screenCount(it));
       setValue('pDeskFrame', it.frame === 'white' ? 'white' : 'dark');
       $('pKeyboard').checked = it.keyboard === true;
+      $('pLamp').checked = it.lamp === true;
       $('pSteam').checked = it.steam === true;
       if (it.type === 'shelf') {
         setValue('pShelfLevels', it.levels ?? '');

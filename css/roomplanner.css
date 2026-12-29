@@ -194,6 +194,7 @@ select { appearance: none; padding-right: 32px; background-image: linear-gradien
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent); }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.875rem; color: var(--fg); }
+.check--end { align-self: end; }
 .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 
 /* ── Panneau latéral ─────────────────────────────────────────────────────── */

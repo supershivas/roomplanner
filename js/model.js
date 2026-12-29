@@ -32,7 +32,7 @@ export const OBJECT_TYPES = {
   // IKEA TROTTEN assis-debout électrique, décor frêne/blanc : 160 × 80 cm, hauteur réglable de 71 à 118 cm.
   desk: { label: 'Bureau TROTTEN', name: 'Bureau TROTTEN', w: 160, d: 80, h: 71, elev: 0, color: '#dcc7a3', extra: { frame: 'white' } },
   // IKEA MITTZON assis-debout électrique : plateaux de 120, 140 ou 160 × 60 ou 80 cm, hauteur réglable de 62 à 126 cm.
-  mittzon: { label: 'Bureau MITTZON', name: 'Bureau MITTZON', w: 140, d: 80, h: 72, elev: 0, color: '#bba68b', extra: { frame: 'white' } },
+  mittzon: { label: 'Bureau MITTZON', name: 'Bureau MITTZON 140', w: 140, d: 80, h: 72, elev: 0, color: '#bba68b', extra: { frame: 'white' } },
   shelf: { label: 'Étagère', name: 'Étagère', w: 80, d: 35, h: 180, elev: 0, color: '#bba68b' },
   door: { label: 'Porte', name: 'Porte', w: 80, d: 8, h: 205, elev: 0, color: '#dce8f5' },
   window: { label: 'Fenêtre', name: 'Fenêtre', w: 100, d: 8, h: 100, elev: 90, color: '#b7d8e9' },
@@ -49,6 +49,12 @@ export const OBJECT_TYPES = {
 export const isOpening = (it) => it.type === 'door' || it.type === 'window' || it.type === 'patio';
 // Ouvertures vitrées : elles laissent entrer la lumière du jour.
 export const isGlazed = (it) => it.type === 'window' || it.type === 'patio';
+
+// Variantes du catalogue : même type d'objet, autres dimensions de départ. Rangées après leur type.
+export const OBJECT_PRESETS = {
+  mittzon160: { ...OBJECT_TYPES.mittzon, base: 'mittzon', name: 'Bureau MITTZON 160', w: 160 },
+};
+export const catalogDef = (key) => OBJECT_PRESETS[key] || OBJECT_TYPES[key] || OBJECT_TYPES.furniture;
 
 export const LIGHT_TYPES = {
   spot: { label: 'Spot directionnel', name: 'Spot', short: 'Spot' },
@@ -143,7 +149,12 @@ export const SCREENS_MAX = 3;
 export const isDesk = (it) => it.type === 'desk' || it.type === 'mittzon'; // bureaux à piètement réglable
 export const hasWorkstation = (it) => it.type === 'table' || isDesk(it);
 export const screenCount = (it) => (hasWorkstation(it) ? clamp(Math.round(num(it.screens, 0)), 0, SCREENS_MAX) : 0);
-// Position des écrans, clavier et souris, depuis le centre du plateau (partagée par le 2D et la 3D).
+// Lampe Artemide Tolomeo Micro : socle de 17 cm, 37 cm de haut, 45 cm de long.
+// profile : articulations dans le plan des bras (avancée, hauteur), du socle à la tête.
+export const TOLOMEO = { color: '#2f5fa8', baseR: 8.5, headR: 5.5, turn: 25, profile: [[0, 2], [-11, 23], [19, 36]] };
+export const hasLamp = (it) => hasWorkstation(it) && it.lamp === true;
+export const emitsLight = (it) => it.type === 'desklamp' || hasLamp(it);
+// Position des écrans, clavier, souris et lampe, depuis le centre du plateau (partagée par le 2D et la 3D).
 export function workstation(it) {
   const n = screenCount(it);
   const w = Math.min(61, (it.w - 4) / Math.max(1, n) - 2); // 61 cm : écran de 27 pouces
@@ -155,7 +166,13 @@ export function workstation(it) {
   });
   const y = it.d / 2 - Math.min(16, it.d * 0.3);
   const k = Math.min(1, (it.w - 6) / 60);
+  // Lampe au bord gauche, bras tournés vers le milieu et l'avant du plateau
+  const a = (TOLOMEO.turn * Math.PI) / 180;
+  const base = { x: -it.w / 2 + Math.min(11, it.w / 2), y: Math.min(it.d * 0.1, it.d / 2 - 9) };
+  const along = (u) => ({ x: base.x + u * Math.cos(a), y: base.y + u * Math.sin(a) });
+  const lamp = hasLamp(it) ? { ...base, joints: TOLOMEO.profile.map(([u, z]) => ({ ...along(u), z })) } : null;
   return {
+    lamp,
     screens,
     keyboard: it.keyboard === true ? { x: -6 * k, y, w: 44 * k, d: Math.min(13, it.d * 0.25) } : null,
     mouse: it.keyboard === true ? { x: 25 * k, y, w: 6 * k, d: Math.min(10.5, it.d * 0.2) } : null,
@@ -518,7 +535,7 @@ export function validateProject(data) {
       hingeSide: raw.hingeSide === 'B' ? 'B' : 'A',
       color: String(raw.color || def.color),
       comment: String(raw.comment || ''),
-      ...(hasWorkstation({ type }) ? { screens: screenCount({ ...raw, type }), keyboard: raw.keyboard === true } : {}),
+      ...(hasWorkstation({ type }) ? { screens: screenCount({ ...raw, type }), keyboard: raw.keyboard === true, lamp: raw.lamp === true } : {}),
       ...(isDesk({ type }) ? { frame: raw.frame === 'white' ? 'white' : 'dark' } : {}),
       ...(type === 'ironing' ? { steam: raw.steam === true } : {}),
       ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, sides: shelfSides(raw), noSides: undefined } : {}),
