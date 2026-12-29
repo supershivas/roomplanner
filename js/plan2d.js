@@ -295,7 +295,8 @@ export function createPlan2d(svg) {
       }
       case 'shelf':
         body(0, 0, it.w, it.d, color, 1);
-        body(2, 2, it.w - 4, it.d - 4, 'none', 0, 'item-detail');
+        if (it.noSides) el('line', { x1: 0, y1: 2, x2: it.w, y2: 2, class: 'item-detail' }, grp);
+        else body(2, 2, it.w - 4, it.d - 4, 'none', 0, 'item-detail');
         break;
       case 'column':
         if ((it.shape || 'round') === 'round') {

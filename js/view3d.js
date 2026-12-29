@@ -13,7 +13,7 @@ import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { store } from './store.js';
 import {
   WALL_THICKNESS, OBJECT_TYPES, isOpening, wallRings, wallMatch, doorSwing, itemHeight, itemElevation,
-  round5, clamp, bounds, isGlazed,
+  round5, clamp, bounds, isGlazed, shelfLevels,
 } from './model.js';
 import { captureSelection } from './selection.js';
 import { floorTexture, grainTexture, FLOOR_LOOK } from './textures3d.js';
@@ -455,15 +455,15 @@ export function createView3d(container, { onUnavailable } = {}) {
         break;
       }
       case 'shelf': {
-        const sideT = clamp(it.w * 0.04, 2, 4);
+        // Sans joues, les tablettes prennent toute la largeur et tiennent au fond.
+        const sideT = it.noSides ? 0 : clamp(it.w * 0.04, 2, 4);
         const boardT = clamp(h * 0.018, 2, 4);
         const backT = clamp(it.d * 0.08, 1.5, 3);
-        add(box(sideT, h, it.d, -it.w / 2 + sideT / 2, h / 2, 0, mat, r));
-        add(box(sideT, h, it.d, it.w / 2 - sideT / 2, h / 2, 0, mat, r));
+        if (sideT) for (const side of [-1, 1]) add(box(sideT, h, it.d, side * (it.w / 2 - sideT / 2), h / 2, 0, mat, r));
         add(box(it.w - 2 * sideT, h, backT, 0, h / 2, -it.d / 2 + backT / 2, mat));
-        const levels = clamp(Math.floor(h / 32) + 1, 2, 12);
+        const levels = shelfLevels(it);
         for (let i = 0; i < levels; i += 1) {
-          const y = boardT / 2 + Math.max(0, h - boardT) * (i / (levels - 1));
+          const y = boardT / 2 + Math.max(0, h - boardT) * (levels > 1 ? i / (levels - 1) : 1); // une seule : en haut
           add(box(it.w - 2 * sideT, boardT, it.d - backT, 0, Math.min(h - boardT / 2, y), backT / 2, mat));
         }
         break;

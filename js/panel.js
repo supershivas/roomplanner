@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, LIGHT_TYPES, FLOORS, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
-  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist,
+  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, SHELF_MAX,
 } from './model.js';
 import {
   addObjectAtCenter, duplicateSelected, deleteSelected, makeRectangle, addVertex, removeVertex, addLight,
@@ -257,6 +257,23 @@ export function initPanel({ onSnapshot }) {
   doorProp('pDoorSwing', 'swingDirection');
   doorProp('pDoorHinge', 'hingeSide');
 
+  // Étagère : champ vide = nombre d'étages automatique, selon la hauteur.
+  const editShelf = (fn) => {
+    const it = store.selectedItem;
+    if (it?.type !== 'shelf') return;
+    store.checkpoint();
+    fn(it);
+    store.changed();
+  };
+  $('pShelfLevels').addEventListener('change', () => {
+    const input = $('pShelfLevels');
+    const n = Math.round(Number(input.value));
+    const levels = input.value === '' ? null : clamp(n || 1, 1, SHELF_MAX);
+    input.value = levels ?? '';
+    editShelf((it) => { it.levels = levels; });
+  });
+  $('pShelfSides').addEventListener('change', () => editShelf((it) => { it.noSides = !$('pShelfSides').checked; }));
+
   // ── Pièce ──
   $('makeRect').addEventListener('click', () => makeRectangle($('roomWidth').value, $('roomLength').value));
   $('addVertexBtn').addEventListener('click', addVertex);
@@ -354,6 +371,7 @@ export function initPanel({ onSnapshot }) {
     $('propCommentField').hidden = false;
     $('columnShapeField').hidden = !(it && it.type === 'column');
     $('doorOptions').hidden = !(it && it.type === 'door');
+    $('shelfOptions').hidden = !(it && it.type === 'shelf');
     $('p-type-label').textContent = it ? OBJECT_TYPES[it.type].label : col ? 'Colonne (contour)' : '';
     $('light-type-label').textContent = l0 ? LIGHT_TYPES[l0.type].label : '';
     if (has) {
@@ -371,6 +389,11 @@ export function initPanel({ onSnapshot }) {
       setValue('pY', Math.round(it.y * 10) / 10);
       setValue('pRot', Math.round((it.rot || 0) * 10) / 10);
       setValue('pColumnShape', it.shape || 'round');
+      if (it.type === 'shelf') {
+        setValue('pShelfLevels', it.levels ?? '');
+        $('pShelfLevels').placeholder = `Auto (${shelfLevels({ ...it, levels: null })})`;
+        $('pShelfSides').checked = !it.noSides;
+      }
       setValue('pDoorOpen', it.openPercent || 0);
       $('pDoorOpenValue').textContent = `${Math.round((it.openPercent || 0) * 1.2)}°`;
       setValue('pDoorSwing', it.swingDirection === 'out' ? 'out' : 'in');

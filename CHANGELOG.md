@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.7.0 — 2026-12-29
+- Étagères : nombre d'étages au choix (vide = automatique selon la hauteur)
+- Étagères : joues latérales facultatives
+
 ## 1.6.0 — 2026-12-29
 - Projets et onglets : plusieurs pièces ou variantes par projet, à dupliquer, renommer, ranger ; tout s'exporte et se réimporte en JSON
 - Les cotes des murs, la surface et les longueurs saisies sont des mesures intérieures

@@ -102,6 +102,10 @@ export const round5 = (v) => Math.round(v / 5) * 5;
 export const itemHeight = (it) => Math.max(1, num(it.height, OBJECT_TYPES[it.type]?.h ?? 75));
 export const itemElevation = (it) => Math.max(0, num(it.elevation, OBJECT_TYPES[it.type]?.elev ?? 0));
 
+// Étagère : nombre d'étages (tablettes, haut et bas compris). Sans choix (null), il dépend de la hauteur.
+export const SHELF_MAX = 20;
+export const shelfLevels = (it) => (it.levels ? clamp(Math.round(num(it.levels, 2)), 1, SHELF_MAX) : clamp(Math.floor(itemHeight(it) / 32) + 1, 2, 12));
+
 // Cohérence interne : corrige les champs manquants sans jamais perdre de données.
 export function normalize(state) {
   if (!Array.isArray(state.room)) state.room = [];
@@ -440,6 +444,7 @@ export function validateProject(data) {
       hingeSide: raw.hingeSide === 'B' ? 'B' : 'A',
       color: String(raw.color || def.color),
       comment: String(raw.comment || ''),
+      ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, noSides: raw.noSides === true } : {}),
     };
   });
 
