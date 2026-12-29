@@ -13,7 +13,7 @@ import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { store } from './store.js';
 import {
   WALL_THICKNESS, OBJECT_TYPES, isOpening, wallRings, wallMatch, doorSwing, itemHeight, itemElevation,
-  round5, clamp, bounds, isGlazed, shelfLevels,
+  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost,
 } from './model.js';
 import { captureSelection } from './selection.js';
 import { floorTexture, grainTexture, FLOOR_LOOK } from './textures3d.js';
@@ -423,6 +423,35 @@ export function createView3d(container, { onUnavailable } = {}) {
     return g;
   }
 
+  // Étagère à montants : deux échelles, des tablettes entre elles et une croix métallique à l'arrière.
+  function addFrameShelf(it, h, realistic, mat, add) {
+    const post = shelfPost(it);
+    const x = it.w / 2 - post.w / 2;
+    const z = it.d / 2 - post.d / 2;
+    const r = realistic ? 0.4 : 0;
+    const boardT = clamp(h * 0.012, 1.5, 2.2);
+    const low = Math.min(8, h * 0.08) + boardT / 2;
+    const high = Math.max(low, h - Math.min(4, h * 0.04) - boardT / 2);
+    const rungs = Math.max(2, Math.round(h / 45));
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) add(box(post.w, h, post.d, side * x, h / 2, end * z, mat, r));
+      for (let i = 0; i < rungs; i += 1) add(box(post.w * 0.6, Math.min(3.5, h / 12), it.d - 2 * post.d, side * x, low + ((high - low) * i) / (rungs - 1), 0, mat));
+    }
+    const inner = it.w - 2 * post.w;
+    const levels = shelfLevels(it);
+    for (let i = 0; i < levels; i += 1) {
+      add(box(inner, boardT, it.d, 0, levels > 1 ? low + ((high - low) * i) / (levels - 1) : high, 0, mat, r));
+    }
+    // La croix tient dans la moitié haute, sans dépasser la largeur entre montants.
+    const metal = std(realistic, 0x8a8f96, { roughness: 0.35, metalness: realistic ? 0.8 : 0 });
+    const braceH = Math.min(inner, (high - low) * 0.6);
+    if (braceH > 15) for (const dir of [-1, 1]) {
+      const bar = box(Math.hypot(inner, braceH), 1.4, 0.3, 0, high - braceH / 2, -it.d / 2 - 0.2, metal);
+      bar.rotation.z = dir * Math.atan2(braceH, inner);
+      add(bar);
+    }
+  }
+
   function buildItem(it, realistic, edgeColor, flat) {
     const g = itemFrame(it);
     g.position.y = itemElevation(it);
@@ -455,8 +484,10 @@ export function createView3d(container, { onUnavailable } = {}) {
         break;
       }
       case 'shelf': {
+        const sides = shelfSides(it);
+        if (sides === 'frame') { addFrameShelf(it, h, realistic, mat, add); break; }
         // Sans joues, les tablettes prennent toute la largeur et tiennent au fond.
-        const sideT = it.noSides ? 0 : clamp(it.w * 0.04, 2, 4);
+        const sideT = sides === 'none' ? 0 : clamp(it.w * 0.04, 2, 4);
         const boardT = clamp(h * 0.018, 2, 4);
         const backT = clamp(it.d * 0.08, 1.5, 3);
         if (sideT) for (const side of [-1, 1]) add(box(sideT, h, it.d, side * (it.w / 2 - sideT / 2), h / 2, 0, mat, r));
@@ -787,6 +818,8 @@ export function createView3d(container, { onUnavailable } = {}) {
   const visibleChain = (o) => { for (let n = o; n; n = n.parent) if (n.visible === false) return false; return true; };
 
   function pickAt(e) {
+    // Le panneau vient peut-être de s'ouvrir : la caméra doit connaître la largeur actuelle.
+    if (Math.abs(camera.aspect - container.clientWidth / container.clientHeight) > 0.001) resize();
     setRay(e);
     // Scène reconstruite mais pas encore affichée : positions et murs masqués ne sont pas à jour.
     scene.updateMatrixWorld();

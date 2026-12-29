@@ -104,6 +104,11 @@ export const itemElevation = (it) => Math.max(0, num(it.elevation, OBJECT_TYPES[
 
 // Étagère : nombre d'étages (tablettes, haut et bas compris). Sans choix (null), il dépend de la hauteur.
 export const SHELF_MAX = 20;
+// Côtés d'une étagère. « frame » : quatre montants reliés par des barreaux, sans fond (type IVAR).
+export const SHELF_SIDES = { panel: 'Joues pleines', frame: 'Montants (IVAR)', none: 'Aucun' };
+// noSides : case à cocher de la 1.7, avant les montants.
+export const shelfSides = (it) => (SHELF_SIDES[it.sides] ? it.sides : it.noSides ? 'frame' : 'panel');
+export const shelfPost = (it) => ({ w: Math.min(3.2, it.w / 6), d: Math.min(4.4, it.d / 4) });
 export const shelfLevels = (it) => (it.levels ? clamp(Math.round(num(it.levels, 2)), 1, SHELF_MAX) : clamp(Math.floor(itemHeight(it) / 32) + 1, 2, 12));
 
 // Cohérence interne : corrige les champs manquants sans jamais perdre de données.
@@ -444,7 +449,7 @@ export function validateProject(data) {
       hingeSide: raw.hingeSide === 'B' ? 'B' : 'A',
       color: String(raw.color || def.color),
       comment: String(raw.comment || ''),
-      ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, noSides: raw.noSides === true } : {}),
+      ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, sides: shelfSides(raw), noSides: undefined } : {}),
     };
   });
 

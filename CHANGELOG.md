@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 1.8.0 — 2026-12-29
+- Étagères : côtés au choix, joues pleines, montants visibles sans fond (type IVAR) ou aucun
+- Les étagères dont les joues étaient décochées passent aux montants visibles
+- Corrige, en 3D, un clic mal placé juste après l'ouverture du panneau
+
 ## 1.7.1 — 2026-12-29
 - Corrige le panneau qui gardait les valeurs du meuble précédent
 - Corrige une valeur saisie qui s'appliquait au meuble cliqué ensuite

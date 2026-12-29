@@ -210,6 +210,7 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent)
 .row-rot .btn { margin-bottom: 12px; padding: 0 12px; }
 .grow { flex: 1; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.grid2--wide-end { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .hint { margin: 8px 0; font-size: 0.8rem; color: var(--muted); }
 .notes { font-size: 0.8rem; color: var(--muted); border-bottom: 0; }
 .notes summary { color: var(--fg); }

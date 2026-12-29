@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, LIGHT_TYPES, FLOORS, PALETTE, AMBIANCES, WALL_DEFAULT, LIGHT_DEFAULT_COLOR, clamp,
-  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, SHELF_MAX,
+  itemHeight, itemElevation, snapOpeningToWall, isOpening, dist, shelfLevels, shelfSides, SHELF_MAX, SHELF_SIDES,
 } from './model.js';
 import {
   addObjectAtCenter, duplicateSelected, deleteSelected, makeRectangle, addVertex, removeVertex, addLight,
@@ -29,6 +29,7 @@ export function initPanel({ onSnapshot }) {
     sel.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
   };
   fillSelect('pType', Object.entries(OBJECT_TYPES).map(([k, v]) => [k, v.label]));
+  fillSelect('pShelfSides', Object.entries(SHELF_SIDES));
   fillSelect('floorType', Object.entries(FLOORS));
 
   // ── Couleurs : un bouton par champ, une palette partagée ──
@@ -272,7 +273,7 @@ export function initPanel({ onSnapshot }) {
     input.value = levels ?? '';
     editShelf((it) => { it.levels = levels; });
   });
-  $('pShelfSides').addEventListener('change', () => editShelf((it) => { it.noSides = !$('pShelfSides').checked; }));
+  $('pShelfSides').addEventListener('change', () => editShelf((it) => { it.sides = $('pShelfSides').value; delete it.noSides; }));
 
   // ── Pièce ──
   $('makeRect').addEventListener('click', () => makeRectangle($('roomWidth').value, $('roomLength').value));
@@ -399,7 +400,7 @@ export function initPanel({ onSnapshot }) {
       if (it.type === 'shelf') {
         setValue('pShelfLevels', it.levels ?? '');
         $('pShelfLevels').placeholder = `Auto (${shelfLevels({ ...it, levels: null })})`;
-        $('pShelfSides').checked = !it.noSides;
+        setValue('pShelfSides', shelfSides(it));
       }
       setValue('pDoorOpen', it.openPercent || 0);
       $('pDoorOpenValue').textContent = `${Math.round((it.openPercent || 0) * 1.2)}°`;

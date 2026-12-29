@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, WALL_THICKNESS, isOpening, bounds, clamp, round5, dist, wallRings, inwardNormals,
-  signedArea, interiorCenter, nearestWall, doorSwing, itemBox,
+  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost,
 } from './model.js';
 import { createObjectAt, closeContour, setWallLength, blocked } from './actions.js';
 import { captureSelection, selectionBox } from './selection.js';
@@ -293,11 +293,22 @@ export function createPlan2d(svg) {
         body(5, 2, it.w - 10, Math.max(3, leg), darker, 1);
         break;
       }
-      case 'shelf':
+      case 'shelf': {
+        const sides = shelfSides(it);
+        if (sides === 'frame') {
+          const post = shelfPost(it);
+          body(post.w, 0, it.w - 2 * post.w, it.d, color);
+          for (const x of [0, it.w - post.w]) {
+            body(x + post.w * 0.2, 0, post.w * 0.6, it.d, color, 0, 'item-detail');
+            for (const y of [0, it.d - post.d]) body(x, y, post.w, post.d, darker);
+          }
+          break;
+        }
         body(0, 0, it.w, it.d, color, 1);
-        if (it.noSides) el('line', { x1: 0, y1: 2, x2: it.w, y2: 2, class: 'item-detail' }, grp);
+        if (sides === 'none') el('line', { x1: 0, y1: 2, x2: it.w, y2: 2, class: 'item-detail' }, grp);
         else body(2, 2, it.w - 4, it.d - 4, 'none', 0, 'item-detail');
         break;
+      }
       case 'column':
         if ((it.shape || 'round') === 'round') {
           const e = el('ellipse', { cx: it.w / 2, cy: it.d / 2, rx: it.w / 2, ry: it.d / 2, class: 'item-body' }, grp);
