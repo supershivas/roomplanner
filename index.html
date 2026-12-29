@@ -196,6 +196,13 @@
             <label class="stack"><span>Gonds</span><select id="pDoorHinge"><option value="A">Extrémité A</option><option value="B">Extrémité B</option></select></label>
           </div>
         </section>
+        <section class="subblock" id="workOptions" hidden>
+          <div class="grid2">
+            <label class="stack"><span>Écrans</span><select id="pScreens"><option value="0">Aucun</option><option value="1">1 écran</option><option value="2">2 écrans</option><option value="3">3 écrans</option></select></label>
+            <label class="check"><input type="checkbox" id="pKeyboard"> Clavier et souris</label>
+          </div>
+        </section>
+        <label class="check" id="steamOption" hidden><input type="checkbox" id="pSteam"> Station vapeur posée dessus</label>
         <section class="subblock" id="shelfOptions" hidden>
           <div class="grid2 grid2--wide-end">
             <label class="stack"><span>Étages</span><input type="number" id="pShelfLevels" min="1" max="20" step="1" placeholder="Auto" title="Nombre de tablettes, haut et bas compris"></label>

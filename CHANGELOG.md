@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 1.9.0 — 2026-12-29
+- Nouveau bureau IKEA GLADHÖJDEN (100 × 60 cm, hauteur réglable de 72 à 115 cm)
+- Tables et bureaux : de 1 à 3 écrans, clavier et souris en option
+- Table à repasser : 150 × 50 × 75 cm, avec une station vapeur en option
+- 3D réaliste : le soleil n'entre plus par le haut de la pièce, seulement par les fenêtres et portes-fenêtres
+
 ## 1.8.0 — 2026-12-29
 - Étagères : côtés au choix, joues pleines, montants visibles sans fond (type IVAR) ou aucun
 - Les étagères dont les joues étaient décochées passent aux montants visibles

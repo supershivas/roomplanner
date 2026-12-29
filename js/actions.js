@@ -37,13 +37,14 @@ export function createObjectAt(center, type, { snapToWall = false } = {}) {
     openPercent: 0,
     swingDirection: 'in',
     hingeSide: 'A',
+    ...def.extra,
   };
   if (type === 'column') item.shape = 'rect';
   if (snapToWall) snapOpeningToWall(item, state.room);
   state.items.push(item);
   store.changed();
   store.select({ id: item.id });
-  say(`${def.name} ajouté au plan.`);
+  say(`Ajouté au plan : ${def.name}.`);
   return item;
 }
 
@@ -265,5 +266,5 @@ export function addLight(type) {
   state.lights.push(light);
   store.changed();
   store.select({ light: light.id });
-  say(`${LIGHT_TYPES[type].name} ajoutée.`);
+  say(`Ajouté au plan : ${LIGHT_TYPES[type].name}.`);
 }

@@ -29,6 +29,8 @@ export const OBJECT_TYPES = {
   furniture: { label: 'Meuble / bloc', name: 'Meuble', w: 90, d: 60, h: 75, elev: 0, color: '#d7e1d8' },
   table: { label: 'Table (4 pieds)', name: 'Table', w: 120, d: 80, h: 75, elev: 0, color: '#c9a77b' },
   chair: { label: 'Chaise (4 pieds)', name: 'Chaise', w: 45, d: 45, h: 85, elev: 0, color: '#bda78d' },
+  // IKEA GLADHÖJDEN : 100 × 60 cm, hauteur réglable de 72 à 115 cm (vérin à gaz).
+  desk: { label: 'Bureau réglable', name: 'Bureau GLADHÖJDEN', w: 100, d: 60, h: 72, elev: 0, color: '#f2eee5' },
   shelf: { label: 'Étagère', name: 'Étagère', w: 80, d: 35, h: 180, elev: 0, color: '#bba68b' },
   door: { label: 'Porte', name: 'Porte', w: 80, d: 8, h: 205, elev: 0, color: '#dce8f5' },
   window: { label: 'Fenêtre', name: 'Fenêtre', w: 100, d: 8, h: 100, elev: 90, color: '#b7d8e9' },
@@ -36,7 +38,7 @@ export const OBJECT_TYPES = {
   column: { label: 'Colonne / pilier', name: 'Colonne', w: 35, d: 35, h: 250, elev: 0, color: '#b9b0a0' },
   note: { label: 'Repère / commentaire', name: 'Repère', w: 100, d: 35, h: 2, elev: 0, color: '#f4d9a5' },
   patio: { label: 'Porte-fenêtre', name: 'Porte-fenêtre', w: 180, d: 8, h: 215, elev: 0, color: '#b7d8e9' },
-  ironing: { label: 'Table à repasser', name: 'Table à repasser', w: 125, d: 40, h: 90, elev: 0, color: '#d9d9d9' },
+  ironing: { label: 'Table à repasser', name: 'Table à repasser', w: 150, d: 50, h: 75, elev: 0, color: '#d9d9d9', extra: { steam: true } },
   dresser: { label: 'Commode', name: 'Commode', w: 110, d: 50, h: 85, elev: 0, color: '#bba68b' },
   radiator: { label: 'Radiateur', name: 'Radiateur', w: 80, d: 10, h: 60, elev: 15, color: '#f2eee5' },
   desklamp: { label: 'Lampe de bureau', name: 'Lampe de bureau', w: 20, d: 20, h: 45, elev: 0, color: '#30343b' },
@@ -101,6 +103,34 @@ export const round5 = (v) => Math.round(v / 5) * 5;
 
 export const itemHeight = (it) => Math.max(1, num(it.height, OBJECT_TYPES[it.type]?.h ?? 75));
 export const itemElevation = (it) => Math.max(0, num(it.elevation, OBJECT_TYPES[it.type]?.elev ?? 0));
+
+// Tables et bureaux : écrans au fond du plateau (côté haut du plan sans rotation), clavier et souris devant.
+export const SCREENS_MAX = 3;
+export const hasWorkstation = (it) => it.type === 'table' || it.type === 'desk';
+export const screenCount = (it) => (hasWorkstation(it) ? clamp(Math.round(num(it.screens, 0)), 0, SCREENS_MAX) : 0);
+// Position des écrans, clavier et souris, depuis le centre du plateau (partagée par le 2D et la 3D).
+export function workstation(it) {
+  const n = screenCount(it);
+  const w = Math.min(61, (it.w - 4) / Math.max(1, n) - 2); // 61 cm : écran de 27 pouces
+  const back = -it.d / 2;
+  const screens = Array.from({ length: n }, (_, i) => {
+    const side = i - (n - 1) / 2;
+    const outer = n === 3 && side !== 0;
+    return { x: side * (w + 2) * (outer ? 0.96 : 1), y: back + Math.min(14, it.d * 0.25) + (outer ? w * 0.13 : 0), w, turn: outer ? side * 18 : 0 };
+  });
+  const y = it.d / 2 - Math.min(16, it.d * 0.3);
+  const k = Math.min(1, (it.w - 6) / 60);
+  return {
+    screens,
+    keyboard: it.keyboard === true ? { x: -6 * k, y, w: 44 * k, d: Math.min(13, it.d * 0.25) } : null,
+    mouse: it.keyboard === true ? { x: 25 * k, y, w: 6 * k, d: Math.min(10.5, it.d * 0.2) } : null,
+  };
+}
+// Station vapeur posée au bout droit de la table à repasser.
+export const steamStation = (it) => {
+  const w = Math.min(40, it.w * 0.3);
+  return { x: it.w / 2 - w / 2 - it.w * 0.06, y: 0, w, d: Math.min(25, it.d * 0.62) };
+};
 
 // Étagère : nombre d'étages (tablettes, haut et bas compris). Sans choix (null), il dépend de la hauteur.
 export const SHELF_MAX = 20;
@@ -449,6 +479,8 @@ export function validateProject(data) {
       hingeSide: raw.hingeSide === 'B' ? 'B' : 'A',
       color: String(raw.color || def.color),
       comment: String(raw.comment || ''),
+      ...(hasWorkstation({ type }) ? { screens: screenCount({ ...raw, type }), keyboard: raw.keyboard === true } : {}),
+      ...(type === 'ironing' ? { steam: raw.steam === true } : {}),
       ...(type === 'shelf' ? { levels: num(raw.levels, 0) >= 1 ? clamp(Math.round(num(raw.levels, 1)), 1, SHELF_MAX) : null, sides: shelfSides(raw), noSides: undefined } : {}),
     };
   });

@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import {
   OBJECT_TYPES, WALL_THICKNESS, isOpening, bounds, clamp, round5, dist, wallRings, inwardNormals,
-  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost,
+  signedArea, interiorCenter, nearestWall, doorSwing, itemBox, shelfSides, shelfPost, hasWorkstation, workstation, steamStation,
 } from './model.js';
 import { createObjectAt, closeContour, setWallLength, blocked } from './actions.js';
 import { captureSelection, selectionBox } from './selection.js';
@@ -330,6 +330,15 @@ export function createPlan2d(svg) {
       case 'ironing':
         body(0, 0, it.w, it.d, color, it.d / 2);
         body(it.w * 0.08, it.d * 0.2, it.w * 0.84, it.d * 0.6, 'none', it.d * 0.3, 'item-detail');
+        if (it.steam) {
+          const st = steamStation(it);
+          const x = it.w / 2 + st.x;
+          const y = it.d / 2;
+          body(x - st.w / 2, y - st.d / 2, st.w, st.d, '#f2eee5', 5, 'item-detail');
+          const l = st.w * 0.36;
+          const iron = el('path', { d: `M ${x - l} ${y} Q ${x - l * 0.3} ${y - st.d * 0.28} ${x + l} ${y - st.d * 0.25} L ${x + l} ${y + st.d * 0.25} Q ${x - l * 0.3} ${y + st.d * 0.28} ${x - l} ${y} Z`, class: 'item-detail' }, grp);
+          iron.style.fill = '#30465c';
+        }
         break;
       case 'dresser':
         body(0, 0, it.w, it.d, color, 1);
@@ -350,6 +359,17 @@ export function createPlan2d(svg) {
       }
       default:
         body(0, 0, it.w, it.d, color, it.type === 'note' ? 5 : 1);
+    }
+
+    if (hasWorkstation(it)) {
+      const { screens, keyboard, mouse } = workstation(it);
+      const at = (o, d, rx, fill) => {
+        const n = el('rect', { x: -o.w / 2, y: -d / 2, width: o.w, height: d, rx, class: 'item-detail', transform: `translate(${it.w / 2 + o.x} ${it.d / 2 + o.y}) rotate(${-(o.turn || 0)})` }, grp);
+        n.style.fill = fill;
+      };
+      screens.forEach((o) => at(o, 4, 1, '#30343b'));
+      if (keyboard) at(keyboard, keyboard.d, 1.5, '#f2eee5');
+      if (mouse) at(mouse, mouse.d, mouse.w / 2, '#f2eee5');
     }
 
     if (it.locked) {

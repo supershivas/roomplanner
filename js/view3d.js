@@ -13,7 +13,7 @@ import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { store } from './store.js';
 import {
   WALL_THICKNESS, OBJECT_TYPES, isOpening, wallRings, wallMatch, doorSwing, itemHeight, itemElevation,
-  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost,
+  round5, clamp, bounds, isGlazed, shelfLevels, shelfSides, shelfPost, hasWorkstation, workstation, steamStation,
 } from './model.js';
 import { captureSelection } from './selection.js';
 import { floorTexture, grainTexture, FLOOR_LOOK } from './textures3d.js';
@@ -219,7 +219,7 @@ export function createView3d(container, { onUnavailable } = {}) {
       // le ciel éclaireraient la pièce par le haut au lieu d'entrer par les ouvertures.
       if (realistic) {
         ceiling = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 1, side: THREE.DoubleSide }));
-        ceiling.rotation.x = Math.PI / 2;
+        ceiling.rotation.x = -Math.PI / 2; // comme le sol : l'autre sens le poserait en miroir, hors de la pièce
         ceiling.position.y = H;
         ceiling.castShadow = true;
         content.add(ceiling);
@@ -271,6 +271,8 @@ export function createView3d(container, { onUnavailable } = {}) {
     const { room } = state;
     const rings = wallRings(room, WALL_THICKNESS);
     const wallMat = std(realistic, state.wallColor, { roughness: 0.95 });
+    // Les deux faces portent ombre : sinon le sol sous un mur masqué paraît éclairé.
+    wallMat.shadowSide = THREE.DoubleSide;
     const baseMat = std(realistic, 0xf2eee5, { roughness: 0.5 });
 
     // Ouvertures regroupées par mur
@@ -452,6 +454,78 @@ export function createView3d(container, { onUnavailable } = {}) {
     }
   }
 
+  // Écrans, clavier et souris posés sur un plateau à la hauteur h
+  function addWorkstation(it, h, realistic, add) {
+    const { screens, keyboard, mouse } = workstation(it);
+    const dark = std(realistic, 0x25282d, { roughness: 0.4, metalness: realistic ? 0.3 : 0 });
+    const light = std(realistic, 0xe6e6e3, { roughness: 0.5 });
+    for (const s of screens) {
+      const g = new THREE.Group();
+      g.position.set(s.x, h, s.y);
+      g.rotation.y = rad(-s.turn);
+      const sh = s.w * 0.58;
+      const lift = 11;
+      const glass = new THREE.MeshStandardMaterial({ color: 0x1d2733, roughness: 0.25, emissive: 0x4d7fb8, emissiveIntensity: realistic ? 0.35 : 0.5 });
+      g.add(box(Math.min(24, s.w * 0.5), 1, 17 * Math.min(1, it.d / 60), 0, 0.5, 0, dark, 0.3));
+      g.add(box(4, lift + sh * 0.4, 1.6, 0, (lift + sh * 0.4) / 2, -2.4, dark, 0.3));
+      g.add(box(s.w, sh, 2.4, 0, lift + sh / 2, 0, dark, 0.5));
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(s.w - 1.8, sh - 1.8), glass);
+      panel.position.set(0, lift + sh / 2, 1.3);
+      g.add(panel);
+      add(g);
+    }
+    if (keyboard) {
+      add(box(keyboard.w, 1.2, keyboard.d, keyboard.x, h + 0.6, keyboard.y, light, 0.4));
+      const keys = std(realistic, 0xb9bcc0, { roughness: 0.7 });
+      for (let i = 0; i < 4; i += 1) add(box(keyboard.w - 2.5, 0.5, keyboard.d / 5.5, keyboard.x, h + 1.35, keyboard.y + (i - 1.5) * (keyboard.d / 4.4), keys));
+    }
+    if (mouse) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), light);
+      m.scale.set(mouse.w / 2, 3.2, mouse.d / 2);
+      m.position.set(mouse.x, h, mouse.y);
+      m.castShadow = true;
+      add(m);
+    }
+  }
+
+  // Station vapeur : cuve, fer posé dessus et cordon
+  function addSteamStation(it, h, realistic, add) {
+    const st = steamStation(it);
+    const white = std(realistic, 0xf2eee5, { roughness: 0.35 });
+    const blue = std(realistic, 0x30465c, { roughness: 0.35 });
+    const metal = std(realistic, 0xb9bcc0, { roughness: 0.25, metalness: realistic ? 0.9 : 0 });
+    const tank = 13;
+    add(box(st.w, tank, st.d, st.x, h + tank / 2, 0, white, Math.min(3, st.d / 5)));
+    add(box(st.w * 0.9, 1.2, st.d * 0.8, st.x, h + tank + 0.4, 0, blue, 0.4));
+    // Semelle et corps du fer : pointe vers la gauche
+    const l = st.w * 0.36;
+    const half = st.d * 0.24;
+    const sole = (k, depth, y, material) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(-l * k, 0);
+      shape.quadraticCurveTo(-l * 0.3 * k, half * k * 1.1, l * k, half * k);
+      shape.lineTo(l * k, -half * k);
+      shape.quadraticCurveTo(-l * 0.3 * k, -half * k * 1.1, -l * k, 0);
+      const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }), material);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(st.x, y, 0);
+      m.castShadow = true;
+      add(m);
+    };
+    const y = h + tank + 1;
+    sole(1, 1, y, metal);
+    sole(0.94, 4, y + 1, white);
+    add(box(2.4, 5, 2.6, st.x + l * 0.7, y + 7, 0, blue, 0.5));
+    add(box(2.4, 4, 2.6, st.x - l * 0.25, y + 6.5, 0, blue, 0.5));
+    add(box(l * 1.25, 2.6, 3, st.x + l * 0.22, y + 9.5, 0, blue, 1));
+    const cord = new THREE.CatmullRomCurve3([
+      [st.x + l * 0.8, y + 8.5, 0], [st.x + st.w * 0.52, y + 5, -st.d * 0.3], [st.x + st.w * 0.5, h + 5, -st.d * 0.58], [st.x + st.w * 0.3, h + 4, -st.d * 0.45],
+    ].map((p) => new THREE.Vector3(...p)));
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(cord, 24, 0.7, 8), std(realistic, 0x45484b, { roughness: 0.8 }));
+    tube.castShadow = true;
+    add(tube);
+  }
+
   function buildItem(it, realistic, edgeColor, flat) {
     const g = itemFrame(it);
     g.position.y = itemElevation(it);
@@ -469,6 +543,23 @@ export function createView3d(container, { onUnavailable } = {}) {
         const inZ = Math.max(0, it.d / 2 - leg / 2 - Math.max(4, it.d * 0.1));
         add(box(it.w, topT, it.d, 0, h - topT / 2, 0, mat, r));
         [[-inX, -inZ], [inX, -inZ], [-inX, inZ], [inX, inZ]].forEach(([x, z]) => add(box(leg, h - topT, leg, x, (h - topT) / 2, z, legs, 0.5)));
+        break;
+      }
+      case 'desk': {
+        // Piètement en T : deux colonnes télescopiques, deux patins et une traverse.
+        const dark = std(realistic, 0x30343b, { roughness: 0.45, metalness: realistic ? 0.4 : 0 });
+        const topT = 2.2;
+        const x = it.w / 2 - Math.min(14, it.w * 0.14);
+        const under = h - topT;
+        const lower = Math.min(under * 0.75, 58);
+        add(box(it.w, topT, it.d, 0, h - topT / 2, 0, mat, realistic ? 0.6 : 0));
+        for (const side of [-1, 1]) {
+          add(box(6, 3, it.d * 0.92, side * x, 1.5, 0, dark, 0.8));
+          add(box(5.5, lower - 3, 8, side * x, 3 + (lower - 3) / 2, 0, dark, 0.6));
+          add(box(4, under - lower, 6, side * x, lower + (under - lower) / 2, 0, dark, 0.4));
+          add(box(5, 2.5, it.d * 0.8, side * x, under - 1.25, 0, dark));
+        }
+        add(box(2 * x - 5, 5, 3, 0, under - 5, 0, dark, 0.4));
         break;
       }
       case 'chair': {
@@ -512,7 +603,17 @@ export function createView3d(container, { onUnavailable } = {}) {
       }
       case 'ironing': {
         const frame = std(realistic, 0x8a8f96, { roughness: 0.4, metalness: realistic ? 0.7 : 0 });
-        add(box(it.w, 3, it.d, 0, h - 1.5, 0, mat, Math.min(1.4, it.d / 4)));
+        // Planche aux bouts arrondis, comme sur le plan
+        const end = Math.min(it.w, it.d) / 2;
+        const outline = new THREE.Shape();
+        outline.absarc(it.w / 2 - end, 0, end, -Math.PI / 2, Math.PI / 2);
+        outline.absarc(-it.w / 2 + end, 0, end, Math.PI / 2, Math.PI * 1.5);
+        const board = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, { depth: 3, bevelEnabled: false, curveSegments: 20 }), mat);
+        board.rotation.x = -Math.PI / 2;
+        board.position.y = h - 3;
+        board.castShadow = true;
+        board.receiveShadow = true;
+        add(board);
         for (const x of [-it.w * 0.26, it.w * 0.26]) {
           for (const tilt of [0.32, -0.32]) {
             const bar = box(1.8, (h - 3) / Math.cos(0.32), 1.8, x, (h - 3) / 2, 0, frame, 0.4);
@@ -521,6 +622,7 @@ export function createView3d(container, { onUnavailable } = {}) {
           }
         }
         add(box(it.w * 0.52, 1.5, 1.5, 0, 3, 0, frame, 0.4));
+        if (it.steam) addSteamStation(it, h, realistic, add);
         break;
       }
       case 'dresser': {
@@ -577,6 +679,7 @@ export function createView3d(container, { onUnavailable } = {}) {
       default:
         add(box(it.w, h, it.d, 0, h / 2, 0, mat, r * 1.5));
     }
+    if (hasWorkstation(it)) addWorkstation(it, h, realistic, add);
     g.traverse((o) => { if (o.isMesh && flat(true)) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 30), new THREE.LineBasicMaterial({ color: edgeColor }))); });
     return g;
   }
@@ -622,7 +725,7 @@ export function createView3d(container, { onUnavailable } = {}) {
       bg.set('#10141b').lerp(new THREE.Color(elevation < 12 && day > 0 ? '#8c8590' : '#dfe6ec'), clamp(day * 1.6, 0, 1));
       scene.background = bg;
       scene.environment = envTexture;
-      scene.environmentIntensity = 0.02 + 0.05 * day;
+      scene.environmentIntensity = 0.02 + 0.13 * day;
       scene.backgroundIntensity = 1;
 
       if (sunPower > 0.02) {
@@ -640,7 +743,7 @@ export function createView3d(container, { onUnavailable } = {}) {
         sun.shadow.normalBias = 1.5;
         rig.add(sun, sun.target);
       }
-      const sky = new THREE.HemisphereLight('#bcd4ee', '#8d7d6c', 0.03 * day * Math.PI);
+      const sky = new THREE.HemisphereLight('#dfe6ec', '#a08a72', 0.17 * day * Math.PI);
       rig.add(sky);
       // Éclairage du ciel : chaque fenêtre est une source rectangulaire tournée vers l'intérieur
       if (day > 0.02) {
@@ -661,7 +764,9 @@ export function createView3d(container, { onUnavailable } = {}) {
           count += 1;
         }
       }
-      rig.add(new THREE.AmbientLight('#aab6cc', 0.03 + 0.03 * day));
+      // Le moteur ne calcule pas la lumière renvoyée par les murs et le sol : cette base la remplace,
+      // sinon une grande pièce serait presque noire en plein jour.
+      rig.add(new THREE.AmbientLight('#d5d8dc', 0.03 + 0.33 * day));
     } else {
       bg.set(cssVar('--stage-bg', '#f1f3f1'));
       scene.background = bg;
